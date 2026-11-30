@@ -72,6 +72,7 @@ function MessageImpl({
         <div className="animate-fade-in">
           <textarea
             autoFocus
+            aria-label="Edit director note"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
@@ -97,14 +98,14 @@ function MessageImpl({
             <span className={`${LABEL} mr-1.5 not-italic text-sibyl-accent-2`}>Director</span>
             {message.content}
           </p>
-          <div className="flex shrink-0 items-center gap-1.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+          <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
             <button
               onClick={() => {
                 setDraft(message.content)
                 setEditing(true)
               }}
               disabled={turnBusy}
-              className="text-sibyl-muted hover:text-sibyl-text disabled:opacity-40"
+              className="flex h-6 w-6 items-center justify-center rounded-md text-sibyl-muted hover:bg-sibyl-surface hover:text-sibyl-text disabled:opacity-40"
               title="Edit note"
             >
               <EditIcon size={12} />
@@ -112,7 +113,7 @@ function MessageImpl({
             <button
               onClick={() => actions.deleteMessage(message.id)}
               disabled={turnBusy}
-              className="text-sibyl-muted hover:text-red-300 disabled:opacity-40"
+              className="flex h-6 w-6 items-center justify-center rounded-md text-sibyl-muted hover:bg-sibyl-surface hover:text-red-300 disabled:opacity-40"
               title="Delete note"
             >
               <TrashIcon size={12} />
@@ -185,7 +186,7 @@ function MessageImpl({
     return (
       <div className={`group animate-fade-in border-l-2 border-sibyl-accent-2 pl-4 ${highlighted ? HIGHLIGHT : ''}`}>
         <div className={`${LABEL} mb-1.5 text-sibyl-accent-2`}>You</div>
-        <p className="selectable whitespace-pre-wrap text-[15.5px] italic leading-[1.7] text-sibyl-secondary">
+        <p className="conversation-line selectable whitespace-pre-wrap text-[15.5px] italic leading-[1.7] text-sibyl-secondary">
           {message.content}
         </p>
         <div className="mt-2 flex items-center gap-3 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
@@ -218,7 +219,7 @@ function MessageImpl({
           {speaker}
         </span>
         {privateToSpeaker && (
-          <span className="rounded-full border border-violet-400/30 bg-violet-400/10 px-1.5 py-0.5 font-mono text-[9px] uppercase text-violet-200">
+          <span className="rounded-full border border-sibyl-accent/30 bg-sibyl-accent/10 px-1.5 py-0.5 font-mono text-[9px] uppercase text-sibyl-glow">
             Private · only {speaker} knows
           </span>
         )}

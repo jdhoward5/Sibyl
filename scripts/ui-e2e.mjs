@@ -95,7 +95,12 @@ async function run() {
     env: { ...process.env }
   })
   const page = await app.firstWindow()
-  const shot = (name) => page.screenshot({ path: path.join(outDir, name) })
+  const shot = (name) => page.screenshot({ path: path.join(outDir, name), animations: 'disabled', scale: 'css' })
+  const appearanceButton = page.getByRole('button', { name: 'Appearance Themes and accessibility', exact: true })
+  const waitForTheme = (theme) => page.waitForFunction(
+    (key) => document.documentElement.dataset.theme === key,
+    theme
+  )
   const assertAccessible = async (label, include) => {
     // Measure settled UI colors, not the first frame of a 250ms fade transition.
     await page.waitForTimeout(300)
@@ -149,6 +154,77 @@ async function run() {
     await shot('01-boot.png')
     log('app booted with seeded conversations')
     await assertAccessible('Chat')
+
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await appearanceButton.click()
+    assert(await page.getByRole('radio', { name: 'Classic' }).isChecked(), 'the migrated library opens with Classic')
+    const accent = page.getByLabel('Classic accent')
+    await accent.selectOption('rose')
+    await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--sibyl-accent').trim() === '255 163 184')
+    await page.getByText('Tavern', { exact: true }).click()
+    await waitForTheme('tavern')
+    assert(await page.getByRole('radio', { name: 'Tavern' }).isChecked(), 'Tavern applies immediately')
+    await page.getByText('Classic', { exact: true }).click()
+    await waitForTheme('dark')
+    assert(await accent.inputValue() === 'rose', 'Classic remembers its accent after a theme switch')
+    await accent.selectOption('arcane')
+    const previewFonts = await page.locator('.theme-preview').evaluateAll((previews) =>
+      Object.fromEntries(previews.map((preview) => [
+        preview.dataset.theme,
+        getComputedStyle(preview.querySelector('.theme-preview-title')).fontFamily
+      ]))
+    )
+    assert(
+      previewFonts.dark.includes('Geist') && previewFonts.tavern.includes('Alegreya') &&
+        previewFonts.cyberpunk.includes('Oxanium'),
+      'each preview renders in its own theme typeface'
+    )
+
+    const windowSize = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize())
+    for (const [theme, label] of [['tavern', 'Tavern'], ['cyberpunk', 'Cyberpunk']]) {
+      await page.getByRole('button', { name: 'Settings', exact: true }).click()
+      await appearanceButton.click()
+      await page.getByText(label, { exact: true }).click()
+      await waitForTheme(theme)
+      assert(await page.getByRole('radio', { name: label }).isChecked(), `${label} applies immediately`)
+      await shot(`01-${theme}-appearance.png`)
+      await assertAccessible(`${label} appearance`)
+
+      await page.getByRole('button', { name: 'Studio', exact: true }).click()
+      await shot(`01-${theme}-chat.png`)
+      await assertAccessible(`${label} chat`)
+      await page.getByRole('button', { name: 'New conversation', exact: true }).click()
+      await page.evaluate(() => document.fonts.ready)
+      await shot(`01-${theme}-studio.png`)
+      await assertAccessible(`${label} new conversation`)
+      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(940, 640))
+      await page.evaluate(() => { document.documentElement.style.zoom = '1.25' })
+      await page.getByRole('button', { name: 'Ensemble scene' }).click()
+      assert(
+        await page.getByRole('button', { name: 'Start scene', exact: true }).evaluate((button) =>
+          button.getBoundingClientRect().bottom <= window.innerHeight
+        ),
+        `${label}'s new-scene action stays visible at minimum size and 125% text scale`
+      )
+      await shot(`01-${theme}-studio-minimum.png`)
+      await assertAccessible(`${label} new scene at minimum size and 125% text scale`)
+      await page.evaluate(() => { document.documentElement.style.zoom = '' })
+      await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(...size), windowSize)
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+    }
+
+    const messageDraft = page.getByRole('textbox', { name: 'Message', exact: true })
+    await messageDraft.fill('An unsent line for Alpha.')
+    await page.getByText('Beta chat about France', { exact: true }).first().click()
+    assert(await messageDraft.inputValue() === '', 'switching conversations leaves the destination draft blank')
+    await page.getByText('Alpha chat about pelicans', { exact: true }).first().click()
+    assert(await messageDraft.inputValue() === 'An unsent line for Alpha.', 'returning to a conversation restores its draft')
+    await page.getByRole('button', { name: 'Set up a model', exact: true }).click()
+    await page.getByRole('heading', { name: 'Set up a local model' }).waitFor()
+    await shot('01-model-setup.png')
+    await page.getByRole('button', { name: 'Back to conversation' }).click()
+    assert(await messageDraft.inputValue() === 'An unsent line for Alpha.', 'model setup preserves the origin conversation draft')
+    await messageDraft.clear()
     await page.getByRole('button', { name: 'Characters', exact: true }).click()
     await page.getByText('Character library', { exact: true }).waitFor()
     await shot('01-characters.png')
@@ -157,6 +233,9 @@ async function run() {
     // Character list fields must preserve whitespace while the user is typing.
     // They are normalized only when the character is saved.
     await page.getByRole('button', { name: 'Create character' }).first().click()
+    await page.getByRole('switch', { name: 'Sampling', exact: true }).waitFor()
+    await page.getByRole('textbox', { name: 'Speech & style guidance', exact: true }).waitFor()
+    await assertAccessible('Character editor', '[role="dialog"]')
     await page.getByPlaceholder('Character name').fill('Whitespace tester')
     const privateMotivations = page.getByLabel('Private motivations', { exact: true })
     await privateMotivations.focus()
@@ -274,6 +353,8 @@ async function run() {
       'multipart GGUF displays the combined download size')
     await modelDrawer.locator('.card').filter({ hasText: 'Model-8B-Q4_K_M.gguf' })
       .getByText('Suggested for your hardware', { exact: true }).waitFor()
+    assert(await modelDrawer.locator('.card').first().getByText('Suggested for your hardware').count() === 1,
+      'model file list leads with a hardware-fit recommendation')
     await modelDrawer.locator('.card').filter({ hasText: 'Model-120B-Q8_0.gguf' })
       .getByText('Over budget', { exact: true }).waitFor()
     await modelDrawer.getByText('Fit unknown · File size unavailable', { exact: true }).waitFor()
@@ -351,13 +432,12 @@ async function run() {
     await page.waitForTimeout(100)
     assert((await page.getByText(/~\d+ tokens/).count()) >= 1, 'composer shows a live token estimate')
 
-    // Rejected kickoff must retain the draft. This isolated run deliberately has
-    // no loaded model, so Send returns false instead of accepting the turn.
-    const rejectedDraft = 'keep this draft when no model is loaded'
-    await composer.fill(rejectedDraft)
-    await page.getByTitle('Send').click()
-    await page.waitForTimeout(150)
-    assert((await composer.inputValue()) === rejectedDraft, 'rejected send preserves the composer draft')
+    const offlineDraft = 'keep this draft while setting up a model'
+    await composer.fill(offlineDraft)
+    assert(await page.getByTitle('Send').isDisabled() && await page.getByRole('button', { name: 'Set up a model' }).isEnabled(),
+      'composer offers model setup while sending is unavailable')
+    await composer.press('Enter')
+    assert(await composer.inputValue() === `${offlineDraft}\n`, 'Enter keeps editing the draft until a model is loaded')
     await composer.fill('')
     await page.waitForTimeout(50)
 
@@ -494,12 +574,42 @@ async function run() {
     })
     await page.reload()
     await page.getByText('A storm at the beacon', { exact: true }).click()
+    const directMode = page.getByRole('button', { name: 'Direct', exact: true, pressed: true })
+    await page.getByRole('button', { name: 'Direct', exact: true, pressed: false }).click()
+    await directMode.waitFor()
+    await page.getByLabel('Direction lifetime').selectOption('persistent')
+    await page.getByLabel('Direction target').selectOption('e2e-bo')
+    const directorDraft = page.getByRole('textbox', { name: 'Director note', exact: true })
+    await directorDraft.fill('An unsent direction for Bo.')
+    await page.getByText('Beta chat about France', { exact: true }).first().click()
+    assert(await messageDraft.inputValue() === '', 'a scene direction never appears in a different conversation')
+    await page.getByText('A storm at the beacon', { exact: true }).click()
+    await page.getByRole('button', { name: 'Characters', exact: true }).click()
+    await page.getByRole('button', { name: 'Studio', exact: true }).click()
+    await directMode.waitFor()
+    assert(
+      await directorDraft.inputValue() === 'An unsent direction for Bo.' &&
+      await page.getByLabel('Direction target').inputValue() === 'e2e-bo' &&
+      await page.getByLabel('Direction lifetime').inputValue() === 'persistent',
+      'scene draft, writing mode, recipient, and lifetime survive navigation'
+    )
+    await directorDraft.clear()
+    await page.getByRole('button', { name: 'Speak', exact: true, pressed: false }).click()
+
+    await page.getByTitle('More').click()
+    await page.getByText('Conversation settings & export', { exact: true }).click()
+    const knowledge = page.getByLabel('Character knowledge', { exact: true })
+    await knowledge.selectOption('public-only')
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click()
     await page.getByTitle('More').click()
     await page.getByText('Conversation settings & export', { exact: true }).click()
     const sceneDrawer = page.locator('div.z-40').first()
     await sceneDrawer.getByText('Scene instruction', { exact: true }).waitFor()
     await assertAccessible('Scene settings dialog', '[role="dialog"]')
-    await sceneDrawer.getByText('Character knowledge', { exact: true }).waitFor()
+    assert(await knowledge.inputValue() === 'scoped' &&
+      (await page.evaluate(() => window.sibyl.conversations.get('e2e-scene'))).data?.knowledgeMode === 'scoped',
+      'Cancel discards Character knowledge changes in the renderer and vault')
+    await knowledge.selectOption('public-only')
     await sceneDrawer.getByText('Frozen identity', { exact: true }).waitFor()
     await sceneDrawer.getByText('Active directions', { exact: true }).waitFor()
     assert(
@@ -525,6 +635,12 @@ async function run() {
       savedScene?.data?.overrides?.systemPrompt === sceneInstruction,
       'shared scene instruction persisted for the next beat'
     )
+    assert(savedScene?.data?.knowledgeMode === 'public-only', 'Save persists Character knowledge with the other scene settings')
+    await page.getByTitle('More').click()
+    await page.getByText('Conversation settings & export', { exact: true }).click()
+    await knowledge.selectOption('scoped')
+    await sceneDrawer.getByRole('button', { name: 'Save' }).click()
+    await sceneDrawer.waitFor({ state: 'hidden' })
     assert(
         savedScene?.data?.director?.enabled === true &&
         savedScene?.data?.director?.useModel === false &&
@@ -545,6 +661,29 @@ async function run() {
         result.data.messages.some((message) => message.id === 'e2e-scoped-note')
     })
     assert(true, 'cast removal persists while preserving retired direction targets and notes')
+    const normalSize = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize())
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(940, 640))
+    const normalZoom = await page.evaluate(() => {
+      const zoom = document.documentElement.style.zoom
+      document.documentElement.style.zoom = '1.25'
+      return zoom
+    })
+    const addCast = page.getByRole('button', { name: 'Add character', exact: true })
+    await addCast.click()
+    await addCast.press('Escape')
+    assert(await addCast.getAttribute('aria-expanded') === 'false' && await addCast.evaluate((el) => el === document.activeElement),
+      'Escape closes the cast options and returns focus to Add character')
+    await addCast.click()
+    const castCandidate = page.getByRole('button', { name: 'Cy Navigator' })
+    await castCandidate.waitFor()
+    await page.screenshot({ path: path.join(outDir, '05-cast-menu-minimum.png'), animations: 'disabled' })
+    await castCandidate.click()
+    await page.waitForFunction(async () => (await window.sibyl.conversations.get('e2e-scene')).data?.cast?.includes('e2e-cy'))
+    assert(true, 'cast menu remains visible and actionable at minimum size with 125% scaling')
+    assert(await messageDraft.evaluate((field) => field.getBoundingClientRect().bottom <= window.innerHeight),
+      'the composer stays within the window at minimum size with 125% scaling')
+    await page.evaluate((zoom) => { document.documentElement.style.zoom = zoom }, normalZoom)
+    await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(...size), normalSize)
     assert(
       savedScene?.data?.roleplayState?.schemaVersion === 1,
       'scene persisted validated structured continuity state'
@@ -619,7 +758,7 @@ async function run() {
       (settings2?.data?.generation?.stopSequences ?? []).includes('<<<END>>>'),
       'stop sequence persisted'
     )
-    await page.getByRole('button', { name: 'Appearance Reading and motion', exact: true }).click()
+    await appearanceButton.click()
     await page.getByRole('switch', { name: 'Reduce motion' }).click()
     await page.getByRole('switch', { name: 'High contrast' }).click()
     await page.getByLabel('Text size').selectOption('1.125')
@@ -680,6 +819,11 @@ async function run() {
       'portable bundle contains no plaintext conversation or semantic metadata'
     )
 
+    await appearanceButton.click()
+    await page.getByText('Classic', { exact: true }).click()
+    await waitForTheme('dark')
+    await page.getByRole('button', { name: 'Privacy & data Vault and portability', exact: true }).click()
+
     await app.evaluate(async ({ dialog }, p) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] })
     }, bundlePath)
@@ -698,6 +842,8 @@ async function run() {
       state: 'hidden',
       timeout: 30000
     })
+    await waitForTheme('cyberpunk')
+    assert(true, 'encrypted library import restores its theme')
     const countAfterPortableImport = (await page.evaluate(() => window.sibyl.conversations.list())).data.length
     assert(
       countAfterPortableImport === countBeforePortableImport * 2,
@@ -736,6 +882,7 @@ async function run() {
     await page.getByLabel('Recovery passphrase', { exact: true }).fill(vaultPassphrase)
     await page.getByRole('button', { name: 'Unlock', exact: true }).click()
     await page.getByText('New conversation').waitFor({ timeout: 30000 })
+    await waitForTheme('cyberpunk')
     assert(
       (await page.getByText('Alpha chat about pelicans').count()) >= 1,
       'lock-now clears and recovery unlock reloads private state'
@@ -767,6 +914,24 @@ async function run() {
     const missingFit = await page.evaluate(() => window.sibyl.engine.estimateModelFit('missing-model'))
     assert(!missingFit.ok && missingFit.error === 'Model not found.', 'unknown model estimates return a structured error')
     await shot('06-import.png')
+    await page.getByRole('button', { name: 'Studio', exact: true }).click()
+    await page.getByText('Alpha chat about pelicans', { exact: true }).first().click()
+    await messageDraft.fill('Preserve this line while loading a local model.')
+    await page.getByRole('button', { name: 'Set up a model', exact: true }).click()
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('engine:estimateModelFit')
+      ipcMain.handle('engine:estimateModelFit', () => ({ ok: true, data: null }))
+      ipcMain.removeHandler('engine:load')
+      ipcMain.handle('engine:load', (_event, modelId) => ({ ok: true, data: {
+        state: 'ready', modelId, gpuType: false, vramTotalBytes: null, vramUsedBytes: null, contextSize: 4096
+      } }))
+    })
+    await page.getByRole('button', { name: 'Load', exact: true }).click()
+    await messageDraft.waitFor()
+    assert(await messageDraft.inputValue() === 'Preserve this line while loading a local model.' &&
+      await page.getByRole('button', { name: 'Send', exact: true }).isEnabled(),
+      'loading a model from setup returns to the draft and enables Send')
+    await messageDraft.clear()
     // Deleting a local model must deregister it but NEVER delete the user's file.
     await page.evaluate((id) => window.sibyl.models.delete(id), imported.id)
     await page.waitForTimeout(300)

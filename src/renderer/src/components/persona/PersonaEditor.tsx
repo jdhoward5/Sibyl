@@ -253,8 +253,9 @@ export function PersonaEditor({ initialPersonaId, conversationId, onClose }: Pro
                   />
                 </div>
               ))}
-              <label className="mb-1 block text-[11px] text-sibyl-muted">Speech & style guidance</label>
+              <label htmlFor="character-speech-guidance" className="mb-1 block text-[11px] text-sibyl-muted">Speech & style guidance</label>
               <textarea
+                id="character-speech-guidance"
                 value={draft.speechGuidance ?? ''}
                 onChange={(e) => set({ speechGuidance: e.target.value })}
                 rows={2}
@@ -432,9 +433,10 @@ export function PersonaEditor({ initialPersonaId, conversationId, onClose }: Pro
 
             <div className="border-t border-sibyl-border/60 pt-4">
               <div className="mb-3 flex items-center justify-between">
-                <span className="eyebrow text-[10.5px]">Sampling</span>
+                <span id="character-sampling-label" className="eyebrow text-[10.5px]">Sampling</span>
                 <button
                   role="switch"
+                  aria-labelledby="character-sampling-label"
                   aria-checked={samplingOn}
                   onClick={() => setSamplingOn((v) => !v)}
                   className={`relative h-[18px] w-[34px] shrink-0 rounded-full transition-colors ${

@@ -18,7 +18,7 @@ export function Rail() {
   return (
     <nav
       aria-label="Primary"
-      className="flex w-[76px] shrink-0 flex-col items-center gap-1 border-r border-sibyl-border/60 bg-sibyl-sunken py-3"
+      className="app-rail flex w-[76px] shrink-0 flex-col items-center gap-1 border-r border-sibyl-border/60 bg-sibyl-sunken py-3"
     >
       {items.map(({ view: v, label, Icon }) => {
         const active = view === v
@@ -37,13 +37,13 @@ export function Rail() {
           >
             {active && (
               <span
-                className="absolute left-0 top-1/2 h-7 w-[3px] -translate-y-1/2 rounded-r bg-sibyl-accent"
+                className="rail-active-mark absolute left-0 top-1/2 h-7 w-[3px] -translate-y-1/2 rounded-r bg-sibyl-accent"
               />
             )}
             <Icon size={20} />
             <span className="text-[9.5px] font-medium">{label}</span>
             {badge > 0 && (
-              <span className="absolute right-2 top-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-sibyl-accent px-1 text-[9px] font-bold text-white">
+              <span className="absolute right-2 top-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-sibyl-accent px-1 text-[9px] font-bold text-sibyl-on-accent">
                 {badge}
               </span>
             )}

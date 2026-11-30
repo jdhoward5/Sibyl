@@ -23,7 +23,7 @@ import {
   DEFAULT_GENERATION_PROFILES
 } from '@shared/types'
 import { DEFAULT_TTS_SETTINGS, type InstalledVoice } from '@shared/tts'
-import { DEFAULT_ACCENT } from '@shared/themes'
+import { CLASSIC_THEME, DEFAULT_ACCENT, DEFAULT_APP_THEME } from '@shared/themes'
 import { DEFAULT_PERSONAS, gradientFor, initialsOf } from '@shared/personas'
 import { migrateConversationIdentity, normalizePersona } from '@shared/roleplay'
 import { parseCanonicalId, parseConversation } from '@shared/validation'
@@ -137,7 +137,7 @@ function defaultSettings(): AppSettings {
         'You are Sibyl, a helpful, knowledgeable and concise AI assistant running locally on the user’s machine.'
     },
     context: { ...DEFAULT_CONTEXT_SETTINGS },
-    theme: 'dark',
+    theme: CLASSIC_THEME,
     accent: DEFAULT_ACCENT,
     gpu: 'auto',
     verifyDownloads: true,
@@ -304,13 +304,17 @@ async function initialPrivateRecords(): Promise<InitialPrivateRecord[]> {
     })
     raw.fill(0)
   }
+  const conversationFiles = await legacyConversationFiles()
+  const settings = defaultSettings()
+  if (settingsFiles.length === 0 && conversationFiles.length === 0) {
+    settings.theme = DEFAULT_APP_THEME
+  }
   records.push({
     kind: 'settings',
     logicalId: 'main',
-    value: activeSettings ?? persistedSettings(defaultSettings())
+    value: activeSettings ?? persistedSettings(settings)
   })
 
-  const conversationFiles = await legacyConversationFiles()
   for (const file of conversationFiles) {
     const raw = await fs.readFile(file)
     let migrated = false

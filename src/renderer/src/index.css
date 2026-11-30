@@ -2,15 +2,6 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  color-scheme: dark;
-  /* Accent trio (RGB channels) — baseline = the "Arcane" theme. The renderer
-     overrides these on documentElement when another accent theme is selected. */
-  --sibyl-accent: 154 118 230;
-  --sibyl-accent-2: 178 139 230;
-  --sibyl-glow: 199 176 244;
-}
-
 * {
   -webkit-user-select: none;
   user-select: none;
@@ -25,11 +16,22 @@ body,
 }
 
 body {
-  background-color: theme('colors.sibyl.bg');
-  color: theme('colors.sibyl.text');
+  background-color: rgb(var(--sibyl-bg));
+  color: rgb(var(--sibyl-text));
   font-family: theme('fontFamily.sans');
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: rgb(var(--sibyl-accent));
+  color: rgb(var(--sibyl-on-accent));
+}
+
+input,
+textarea {
+  accent-color: rgb(var(--sibyl-accent));
+  caret-color: rgb(var(--sibyl-accent));
 }
 
 :focus-visible {
@@ -39,12 +41,12 @@ body {
 
 html.high-contrast .text-sibyl-muted,
 html.high-contrast .text-sibyl-faint {
-  color: #d2d6e5;
+  color: rgb(var(--sibyl-contrast-text));
 }
 
 html.high-contrast .border-sibyl-border,
 html.high-contrast .border-sibyl-border\/60 {
-  border-color: #7c849e;
+  border-color: rgb(var(--sibyl-contrast-border));
 }
 
 html.high-contrast :focus-visible {
@@ -96,13 +98,13 @@ html.reduce-motion *::after {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgb(var(--sibyl-text) / 0.12);
   border-radius: 8px;
   border: 2px solid transparent;
   background-clip: content-box;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.2);
+  background: rgb(var(--sibyl-text) / 0.2);
   background-clip: content-box;
 }
 
@@ -115,7 +117,7 @@ html.reduce-motion *::after {
     @apply no-drag inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-40;
   }
   .btn-primary {
-    @apply btn bg-sibyl-accent font-semibold text-[#100b18] shadow-[0_10px_24px_-16px] shadow-sibyl-accent/80 hover:bg-sibyl-glow active:bg-sibyl-accent-2;
+    @apply btn bg-sibyl-accent font-semibold text-sibyl-on-accent shadow-[0_10px_24px_-16px] shadow-sibyl-accent/80 hover:bg-sibyl-glow active:bg-sibyl-accent-2;
   }
   /* Eyebrow: the small mono uppercase section labels used across the UI. */
   .eyebrow {
@@ -157,14 +159,14 @@ html.reduce-motion *::after {
 .skeleton {
   position: relative;
   overflow: hidden;
-  background: #181422;
+  background: rgb(var(--sibyl-surface-2));
 }
 .skeleton::after {
   content: '';
   position: absolute;
   inset: 0;
   transform: translateX(-100%);
-  background: linear-gradient(90deg, transparent, rgba(139, 124, 255, 0.08), transparent);
+  background: linear-gradient(90deg, transparent, rgb(var(--sibyl-accent) / 0.08), transparent);
   animation: shimmer 1.5s infinite;
 }
 @keyframes shimmer {
@@ -179,7 +181,7 @@ html.reduce-motion *::after {
   appearance: none;
   height: 5px;
   border-radius: 9999px;
-  background: #2a2338;
+  background: rgb(var(--sibyl-border));
   outline: none;
 }
 .sibyl-range::-webkit-slider-thumb {

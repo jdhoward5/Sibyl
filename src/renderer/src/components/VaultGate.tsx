@@ -57,7 +57,7 @@ export function VaultGate({ status }: Props) {
           <div className="sigil-frame mb-4 h-12 w-12">
             <SibylSigilIcon size={27} />
           </div>
-          <h1 className="text-xl font-semibold text-sibyl-text">
+          <h1 className="display-title text-xl">
             {creating ? 'Protect your private data' : 'Unlock Sibyl'}
           </h1>
           <p className="mt-2 text-[13px] leading-relaxed text-sibyl-muted">
@@ -133,7 +133,7 @@ export function VaultGate({ status }: Props) {
                 checked={seamless}
                 onChange={(event) => setSeamless(event.target.checked)}
                 disabled={working || !status.deviceStorageAvailable}
-                className="mt-0.5 accent-[rgb(var(--accent))]"
+                className="mt-0.5"
               />
               <span>
                 <span className="block text-[13px] font-medium text-sibyl-text">

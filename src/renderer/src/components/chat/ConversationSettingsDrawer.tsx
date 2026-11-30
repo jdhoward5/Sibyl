@@ -19,7 +19,9 @@ interface Props {
  * ChatView keys it by conversation id so switching conversations remounts it.
  */
 export function ConversationSettingsDrawer({ conversation, onClose }: Props) {
-  const dialogRef = useDialogFocus<HTMLDivElement>(onClose)
+  const [saving, setSaving] = useState(false)
+  const close = (): void => { if (!saving) onClose() }
+  const dialogRef = useDialogFocus<HTMLDivElement>(close)
   const settings = useStore((s) => s.settings)
   const installedVoices = useStore((s) => s.installedVoices)
   const scene = isScene(conversation)
@@ -27,6 +29,7 @@ export function ConversationSettingsDrawer({ conversation, onClose }: Props) {
   const [ucName, setUcName] = useState(conversation.userCharacter?.name ?? '')
   const [ucDesc, setUcDesc] = useState(conversation.userCharacter?.description ?? '')
   const [genOn, setGenOn] = useState(Boolean(conversation.overrides?.generation))
+  const [knowledgeMode, setKnowledgeMode] = useState(conversation.knowledgeMode ?? 'scoped')
   const [factText, setFactText] = useState('')
   const [director, setDirector] = useState(
     conversation.director ?? DEFAULT_SCENE_DIRECTOR
@@ -46,35 +49,31 @@ export function ConversationSettingsDrawer({ conversation, onClose }: Props) {
 
   if (!settings) return null
 
-  const save = (): void => {
-    void actions.setConversationOverrides(conversation.id, {
-      systemPrompt: systemPrompt.trim() || undefined,
-      generation: genOn ? gen : undefined
+  const save = async (reset = false): Promise<void> => {
+    setSaving(true)
+    const prompt = systemPrompt.trim()
+    const name = ucName.trim()
+    const description = ucDesc.trim()
+    const saved = await actions.saveConversationSettings(conversation.id, {
+      overrides: !reset && (prompt || genOn)
+        ? { systemPrompt: prompt || undefined, generation: genOn ? gen : undefined }
+        : undefined,
+      userCharacter: !reset && (name || description) ? { name, description } : undefined,
+      ...(scene && {
+        knowledgeMode: reset ? conversation.knowledgeMode : knowledgeMode,
+        director: reset ? DEFAULT_SCENE_DIRECTOR : director,
+        sceneVoice: !reset && (sceneVoice.voiceId || sceneVoice.rate) ? sceneVoice : undefined
+      })
     })
-    void actions.setUserCharacter(
-      conversation.id,
-      ucName.trim() || ucDesc.trim() ? { name: ucName.trim(), description: ucDesc.trim() } : undefined
-    )
-    if (scene) void actions.setSceneDirector(conversation.id, director)
-    if (scene) void actions.setSceneVoice(conversation.id, sceneVoice)
-    onClose()
-  }
-
-  const clearAll = (): void => {
-    void actions.setConversationOverrides(conversation.id, undefined)
-    void actions.setUserCharacter(conversation.id, undefined)
-    if (scene) {
-      void actions.setSceneDirector(conversation.id, DEFAULT_SCENE_DIRECTOR)
-      void actions.setSceneVoice(conversation.id, undefined)
-    }
-    onClose()
+    if (saved) onClose()
+    else setSaving(false)
   }
 
   const setG = (patch: Partial<GenerationOptions>): void => setGen((g) => ({ ...g, ...patch }))
 
   return (
     <div className="no-drag fixed bottom-0 left-0 right-0 top-10 z-40 flex justify-end">
-      <div aria-hidden className="absolute inset-0 bg-black/50 backdrop-blur-sm animate-fade-in" onClick={onClose} />
+      <div aria-hidden className="absolute inset-0 bg-black/50 backdrop-blur-sm animate-fade-in" onClick={close} />
       <div
         ref={dialogRef}
         role="dialog"
@@ -92,7 +91,8 @@ export function ConversationSettingsDrawer({ conversation, onClose }: Props) {
           </div>
           <button
             data-dialog-initial-focus
-            onClick={onClose}
+            onClick={close}
+            disabled={saving}
             className="btn-ghost h-8 w-8 p-0"
             aria-label="Close conversation settings"
           >
@@ -153,20 +153,16 @@ export function ConversationSettingsDrawer({ conversation, onClose }: Props) {
                 </label>
                 <select
                   id="scene-knowledge-mode"
-                  value={conversation.knowledgeMode ?? 'scoped'}
-                  onChange={(e) =>
-                    void actions.setKnowledgeMode(
-                      conversation.id,
-                      e.target.value as Conversation['knowledgeMode']
-                    )
-                  }
+                  value={knowledgeMode}
+                  onChange={(e) => setKnowledgeMode(e.target.value as typeof knowledgeMode)}
+                  aria-describedby="scene-knowledge-help"
                   className="input h-8 py-0 text-[12px]"
                 >
                   <option value="scoped">Scoped · respect private knowledge</option>
                   <option value="public-only">Compatibility · treat all as public</option>
                 </select>
-                <p className="mt-1.5 text-[11.5px] text-sibyl-muted">
-                  You always see all material. Scoped mode filters private segments before a character prompt is built.
+                <p id="scene-knowledge-help" className="mt-1.5 text-[11.5px] text-sibyl-muted">
+                  You see the whole story in both modes. Scoped mode gives each character only the private details meant for them. Compatibility mode shares those details with the whole cast.
                 </p>
               </div>
             )}
@@ -655,15 +651,15 @@ export function ConversationSettingsDrawer({ conversation, onClose }: Props) {
         </div>
 
         <div className="flex items-center justify-between gap-2 border-t border-sibyl-border/60 p-4">
-          <button onClick={clearAll} className="btn-ghost px-3 py-2 text-[12.5px]">
+          <button onClick={() => void save(true)} disabled={saving} className="btn-ghost px-3 py-2 text-[12.5px]">
             Reset to global
           </button>
           <div className="flex gap-2">
-            <button onClick={onClose} className="btn-ghost px-3 py-2 text-[12.5px]">
+            <button onClick={close} disabled={saving} className="btn-ghost px-3 py-2 text-[12.5px]">
               Cancel
             </button>
-            <button onClick={save} className="btn-primary px-4 py-2 text-[12.5px]">
-              Save
+            <button onClick={() => void save()} disabled={saving} className="btn-primary px-4 py-2 text-[12.5px]">
+              {saving ? 'Saving…' : 'Save'}
             </button>
           </div>
         </div>

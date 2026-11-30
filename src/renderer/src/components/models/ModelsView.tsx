@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { actions, useStore } from '../../store'
 import { formatBytes } from '@shared/format'
 import { CheckIcon, TrashIcon, FolderIcon, BoxIcon, PlusIcon } from '../../lib/icons'
@@ -13,21 +13,26 @@ export function ModelsView() {
   const [tab, setTab] = useState<ModelsTab>('installed')
   const models = useStore((state) => state.installedModels)
   const engine = useStore((state) => state.engine)
+  const setupConversationId = useStore((state) => state.modelSetupConversationId)
+  const heading = useRef<HTMLHeadingElement>(null)
   const { fitFor, parameters } = useModelFit(true)
   const totalBytes = models.reduce((sum, model) => sum + model.sizeBytes, 0)
+
+  useEffect(() => {
+    if (setupConversationId) heading.current?.focus()
+  }, [setupConversationId])
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="border-b border-sibyl-border/60 px-8 py-5">
-        <div className="mx-auto flex max-w-[920px] items-end justify-between gap-6">
+        <div className="mx-auto flex max-w-[920px] flex-wrap items-end justify-between gap-3">
           <div>
-            <div className="eyebrow mb-2 text-sibyl-accent">Models</div>
-            <h1 className="display-title text-[28px]">
-              {tab === 'installed' ? 'On this machine' : 'Browse models'}
+            <h1 ref={heading} tabIndex={-1} className="display-title text-[28px]">
+              {setupConversationId ? 'Set up a local model' : tab === 'installed' ? 'On this machine' : 'Browse models'}
             </h1>
           </div>
           <div className="flex items-center gap-3">
-            {tab === 'installed' && (
+            {tab === 'installed' && (!setupConversationId || models.length > 0) && (
               <>
                 <span className="font-mono text-[11px] text-sibyl-muted">
                   {models.length} {models.length === 1 ? 'model' : 'models'}
@@ -60,6 +65,16 @@ export function ModelsView() {
             </div>
           </div>
         </div>
+        {setupConversationId && (
+          <div className="mx-auto mt-3 flex max-w-[920px] flex-wrap items-center justify-between gap-2">
+            <p className="text-[13px] text-sibyl-secondary">
+              {models.length ? 'Load a model to return to your conversation.' : 'Look for files marked Likely fits when browsing models.'}
+            </p>
+            <button onClick={() => actions.selectConversation(setupConversationId)} className="btn-ghost h-8 px-2">
+              Back to conversation
+            </button>
+          </div>
+        )}
       </div>
 
       {tab === 'browse' ? (

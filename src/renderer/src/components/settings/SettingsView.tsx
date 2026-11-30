@@ -4,6 +4,7 @@ import type { GenerationProfile, RendererSettings, RendererSettingsPatch } from 
 import { TTS_VOICE_CATALOG } from '@shared/tts'
 import { formatBytes } from '@shared/format'
 import { normalizeCompactionTarget } from '@shared/context'
+import { ACCENT_THEMES, APP_THEMES, CLASSIC_THEME, getAccentTheme, resolveAppTheme } from '@shared/themes'
 import { Section, Slider, Toggle } from '../common/controls'
 import {
   PortableExportDialog,
@@ -16,6 +17,7 @@ import {
   EditIcon,
   DownloadIcon,
   SpeakerIcon,
+  SibylSigilIcon,
   StopIcon,
   XIcon
 } from '../../lib/icons'
@@ -384,9 +386,77 @@ const SETTINGS_CATEGORIES: { key: SettingsCategory; label: string; desc: string 
   { key: 'generation', label: 'Generation', desc: 'Context and sampling' },
   { key: 'voice', label: 'Voice', desc: 'On-device speech' },
   { key: 'privacy', label: 'Privacy & data', desc: 'Vault and portability' },
-  { key: 'appearance', label: 'Appearance', desc: 'Reading and motion' },
+  { key: 'appearance', label: 'Appearance', desc: 'Themes and accessibility' },
   { key: 'system', label: 'System', desc: 'Storage and updates' }
 ]
+
+function ThemeSection({
+  settings,
+  onChange
+}: {
+  settings: RendererSettings
+  onChange: (patch: RendererSettingsPatch) => void
+}) {
+  const selected = resolveAppTheme(settings.theme)
+  const accent = getAccentTheme(settings.accent)
+
+  return (
+    <Section title="Theme">
+      <div role="radiogroup" aria-label="Theme" className="theme-choices grid gap-3">
+        {APP_THEMES.map((theme) => (
+          <label key={theme.key} className="relative min-w-0 cursor-pointer">
+            <input
+              type="radio"
+              name="sibyl-theme"
+              value={theme.key}
+              aria-labelledby={`theme-name-${theme.key}`}
+              aria-describedby={`theme-description-${theme.key}`}
+              checked={selected === theme.key}
+              onChange={() => onChange({ theme: theme.key })}
+              className="peer sr-only"
+            />
+            <span className="flex h-full flex-col overflow-hidden rounded-xl border border-sibyl-border bg-sibyl-bg transition-colors hover:border-sibyl-accent/70 peer-checked:border-sibyl-accent peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-sibyl-accent">
+              <span aria-hidden="true" className="theme-preview" data-theme={theme.key}>
+                <span className="theme-preview-rail"><SibylSigilIcon size={19} /></span>
+                <span className="theme-preview-title">Sibyl</span>
+              </span>
+              <span className="flex flex-1 flex-col gap-1 px-3 py-2.5">
+                <span className="flex items-center justify-between gap-2">
+                  <span id={`theme-name-${theme.key}`} className="text-sm font-semibold text-sibyl-text">
+                    {theme.label}
+                  </span>
+                  {selected === theme.key && <CheckIcon size={16} className="shrink-0 text-sibyl-accent" />}
+                </span>
+                <span id={`theme-description-${theme.key}`} className="text-[12px] leading-relaxed text-sibyl-muted">
+                  {theme.description}
+                </span>
+              </span>
+            </span>
+          </label>
+        ))}
+      </div>
+      {selected === CLASSIC_THEME && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label htmlFor="classic-accent" className="text-[13px] text-sibyl-text">Classic accent</label>
+          <div className="flex items-center gap-2">
+            <span aria-hidden="true" className="h-3 w-3 rounded-full bg-sibyl-accent" />
+            <select
+              id="classic-accent"
+              value={accent.key}
+              className="input h-9 min-w-32 py-0 text-[13px]"
+              onChange={(event) => {
+                const next = ACCENT_THEMES.find((item) => item.key === event.target.value)
+                if (next) onChange({ accent: next.key })
+              }}
+            >
+              {ACCENT_THEMES.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
+            </select>
+          </div>
+        </div>
+      )}
+    </Section>
+  )
+}
 
 export function SettingsView() {
   const settings = useStore((s) => s.settings)
@@ -457,11 +527,13 @@ export function SettingsView() {
       </aside>
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto max-w-[780px] px-8 py-7">
-          <div className="eyebrow mb-2 text-sibyl-accent">
-            {SETTINGS_CATEGORIES.find((item) => item.key === category)?.label}
-          </div>
+          {category !== 'appearance' && (
+            <div className="eyebrow mb-2 text-sibyl-accent">
+              {SETTINGS_CATEGORIES.find((item) => item.key === category)?.label}
+            </div>
+          )}
           <h1 className="display-title mb-6 text-[26px]">
-            {SETTINGS_CATEGORIES.find((item) => item.key === category)?.desc}
+            {category === 'appearance' ? 'Appearance' : SETTINGS_CATEGORIES.find((item) => item.key === category)?.desc}
           </h1>
           <div className="flex flex-col gap-4">
           <div className={category === 'models' ? 'contents' : 'hidden'}>
@@ -637,6 +709,7 @@ export function SettingsView() {
           </div>
 
           <div className={category === 'appearance' ? 'contents' : 'hidden'}>
+          <ThemeSection settings={settings} onChange={update} />
           <Section
             title="Accessibility"
             desc="Reading, contrast, and motion preferences for the whole app."

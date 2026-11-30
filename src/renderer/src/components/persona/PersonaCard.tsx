@@ -17,7 +17,8 @@ export function PersonaCard({
   return (
     <button
       onClick={onClick}
-      className={`relative flex flex-col rounded-lg border bg-sibyl-surface p-4 text-left transition-colors ${
+      aria-pressed={selected}
+      className={`persona-card relative flex flex-col rounded-lg border bg-sibyl-surface p-4 text-left transition-colors ${
         selected
           ? 'border-sibyl-accent/60 ring-[3px] ring-sibyl-accent/10'
           : 'border-sibyl-border hover:border-sibyl-accent/40'
@@ -28,7 +29,7 @@ export function PersonaCard({
           <CheckIcon size={16} />
         </span>
       )}
-      <div className="mb-3 flex items-center gap-3">
+      <div className="persona-card-identity mb-3 flex items-center gap-3">
         <Avatar avatar={persona.avatar} size={40} glow={false} />
         <div className="min-w-0">
           <div className="truncate text-[14px] font-semibold text-sibyl-text">{persona.name}</div>

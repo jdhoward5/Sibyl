@@ -1,0 +1,383 @@
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+  --sibyl-bg: 7 6 11;
+  --sibyl-surface: 14 12 21;
+  --sibyl-surface-2: 23 19 33;
+  --sibyl-sunken: 9 7 15;
+  --sibyl-border: 43 36 55;
+  --sibyl-muted: 160 152 173;
+  --sibyl-faint: 130 121 143;
+  --sibyl-secondary: 200 192 210;
+  --sibyl-text: 245 241 250;
+  --sibyl-accent: var(--sibyl-classic-accent, 154 118 230);
+  --sibyl-accent-2: var(--sibyl-classic-accent-2, 178 139 230);
+  --sibyl-glow: var(--sibyl-classic-glow, 199 176 244);
+  --sibyl-on-accent: 16 11 24;
+  --sibyl-contrast-text: 210 214 229;
+  --sibyl-contrast-border: 124 132 158;
+  --sibyl-sigil-outline-display: inline;
+  --sibyl-sigil-gem-display: none;
+  --sibyl-sigil-center: currentColor;
+}
+
+[data-theme='tavern'] {
+  --sibyl-bg: 22 16 13;
+  --sibyl-surface: 37 26 21;
+  --sibyl-surface-2: 52 36 29;
+  --sibyl-sunken: 26 18 15;
+  --sibyl-border: 98 68 50;
+  --sibyl-muted: 201 175 151;
+  --sibyl-faint: 183 153 130;
+  --sibyl-secondary: 222 199 176;
+  --sibyl-text: 249 232 209;
+  --sibyl-accent: 226 177 111;
+  --sibyl-accent-2: 226 170 158;
+  --sibyl-glow: 248 207 147;
+  --sibyl-on-accent: 31 19 12;
+  --sibyl-contrast-text: 249 232 209;
+  --sibyl-contrast-border: 180 142 110;
+  --sibyl-sigil-outline-display: none;
+  --sibyl-sigil-gem-display: inline;
+  --tavern-gem-light: 198 240 255;
+  --tavern-gem-blue: 75 161 237;
+  --tavern-gem-shadow: 36 76 145;
+  --tavern-wine: 65 33 34;
+  --sibyl-display-font: 'Alegreya Variable', Georgia, serif;
+  --sibyl-studio-art: url('./assets/tavern-hearth.webp');
+  --sibyl-studio-art-position: 68%;
+}
+
+[data-theme='cyberpunk'] {
+  --sibyl-bg: 8 14 21;
+  --sibyl-surface: 15 25 35;
+  --sibyl-surface-2: 24 39 52;
+  --sibyl-sunken: 10 18 26;
+  --sibyl-border: 48 72 88;
+  --sibyl-muted: 169 193 207;
+  --sibyl-faint: 147 173 190;
+  --sibyl-secondary: 202 221 231;
+  --sibyl-text: 235 247 251;
+  --sibyl-accent: 83 230 237;
+  --sibyl-accent-2: 246 151 202;
+  --sibyl-glow: 164 248 255;
+  --sibyl-on-accent: 6 24 32;
+  --sibyl-contrast-text: 235 247 251;
+  --sibyl-contrast-border: 117 173 190;
+  --cyberpunk-control-edge: 83 117 134;
+  --sibyl-sigil-outline-display: inline;
+  --sibyl-sigil-gem-display: none;
+  --sibyl-sigil-center: rgb(var(--sibyl-accent-2));
+  --sibyl-display-font: 'Oxanium Variable', 'Geist Variable', system-ui, sans-serif;
+  --sibyl-studio-art: url('./assets/cyberpunk-metro.webp');
+  --sibyl-studio-art-position: 57%;
+}
+
+.sibyl-sigil-outline {
+  display: var(--sibyl-sigil-outline-display);
+}
+
+.sibyl-sigil-center {
+  stroke: var(--sibyl-sigil-center);
+}
+
+.sibyl-sigil-gem {
+  display: var(--sibyl-sigil-gem-display);
+  filter: drop-shadow(0 1px 2px rgb(var(--tavern-gem-blue) / 0.55));
+}
+
+/* The preview uses the same palette as the actual theme. */
+.theme-choices {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr));
+}
+
+.theme-preview {
+  position: relative;
+  display: block;
+  height: 5rem;
+  overflow: hidden;
+  background: rgb(var(--sibyl-bg));
+  border-bottom: 1px solid rgb(var(--sibyl-border));
+}
+
+.theme-preview::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 0 21%;
+  background-image: linear-gradient(135deg, rgb(var(--sibyl-accent) / 0.14), transparent 62%);
+}
+
+.theme-preview:is([data-theme='tavern'], [data-theme='cyberpunk'])::before {
+  background: linear-gradient(90deg, rgb(var(--sibyl-bg)), transparent 65%),
+    var(--sibyl-studio-art) right 56% / cover;
+}
+
+.theme-preview-rail {
+  position: absolute;
+  inset: 0 auto 0 0;
+  display: grid;
+  width: 21%;
+  place-items: center;
+  border-right: 1px solid rgb(var(--sibyl-border));
+  background: rgb(var(--sibyl-surface));
+  color: rgb(var(--sibyl-glow));
+}
+
+.theme-preview-title {
+  position: absolute;
+  inset: auto auto 15% 27%;
+  color: rgb(var(--sibyl-text));
+  font-size: 1.25rem;
+  font-weight: 650;
+}
+
+.theme-preview:is([data-theme='tavern'], [data-theme='cyberpunk']) .theme-preview-title {
+  font-family: var(--sibyl-display-font);
+}
+
+:root:is([data-theme='tavern'], [data-theme='cyberpunk']) :is(.display-title, .wordmark) {
+  font-family: var(--sibyl-display-font);
+  letter-spacing: -0.018em;
+}
+
+:root:is([data-theme='tavern'], [data-theme='cyberpunk']) .wordmark {
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+:root:is([data-theme='tavern'], [data-theme='cyberpunk']) :is(.app-titlebar, .conversation-header) {
+  background-color: rgb(var(--sibyl-surface));
+}
+
+[data-theme='tavern'] .app-rail [aria-current='page'],
+[data-theme='tavern'] .conversation-list [role='listitem']:has([aria-current='true']) {
+  background: rgb(var(--tavern-wine));
+  box-shadow: inset 0 0 0 1px rgb(var(--sibyl-accent) / 0.32);
+}
+
+:root:is([data-theme='tavern'], [data-theme='cyberpunk']) .app-rail [aria-current='page'] > svg {
+  color: rgb(var(--sibyl-glow));
+}
+
+:root:is([data-theme='tavern'], [data-theme='cyberpunk']) :is(.rail-active-mark, .conversation-active-mark) {
+  display: none;
+}
+
+:root:is([data-theme='tavern'], [data-theme='cyberpunk']) .conversation-list .new-conversation {
+  border-color: rgb(var(--sibyl-accent) / 0.6);
+  background: rgb(var(--sibyl-accent));
+  color: rgb(var(--sibyl-on-accent));
+}
+
+:root:is([data-theme='tavern'], [data-theme='cyberpunk']) .conversation-list .new-conversation:hover {
+  background: rgb(var(--sibyl-glow));
+}
+
+[data-theme='tavern'] .conversation-title {
+  font-family: var(--sibyl-display-font);
+  font-size: 1.35rem;
+  line-height: 1.2;
+}
+
+[data-theme='tavern'] .prose-rp,
+[data-theme='tavern'] .conversation-line {
+  font-family: var(--sibyl-display-font);
+  font-size: 1.1875rem;
+  line-height: 1.55;
+}
+
+[data-theme='tavern'] .conversation-composer {
+  border-radius: 0.75rem;
+  box-shadow: none;
+}
+
+:root:is([data-theme='tavern'], [data-theme='cyberpunk']) .input::placeholder {
+  color: rgb(var(--sibyl-muted) / 0.83);
+}
+
+:root[data-theme='cyberpunk'] :is(.app-titlebar, .conversation-header) {
+  border-bottom-color: rgb(var(--sibyl-accent) / 0.28);
+}
+
+:root[data-theme='cyberpunk'] .app-rail [aria-current='page'],
+:root[data-theme='cyberpunk'] .conversation-list [role='listitem']:has([aria-current='true']) {
+  background: rgb(var(--sibyl-surface-2));
+  box-shadow: inset 0 0 0 1px rgb(var(--sibyl-accent) / 0.48);
+}
+
+:root[data-theme='cyberpunk'] :is(.btn, .btn-primary, .btn-ghost, .btn-surface, .input, .sigil-frame, .chip, .new-conversation) {
+  border-radius: 0.25rem;
+}
+
+:root[data-theme='cyberpunk'] :is(.segmented-control, .conversation-composer) {
+  border-radius: 0.375rem;
+  box-shadow: none;
+}
+
+:root.high-contrast[data-theme='cyberpunk'] {
+  --cyberpunk-control-edge: var(--sibyl-contrast-border);
+}
+
+:root[data-theme='cyberpunk'] .input:not(:focus),
+:root[data-theme='cyberpunk'] .conversation-composer:not(:focus-within) {
+  border-color: rgb(var(--cyberpunk-control-edge));
+}
+
+:root[data-theme='cyberpunk'] .conversation-title {
+  font-family: var(--sibyl-display-font);
+  font-size: 1.125rem;
+  line-height: 1.2;
+}
+
+.persona-picker {
+  background: radial-gradient(900px 380px at 50% -8%, rgb(var(--sibyl-accent) / 0.06), transparent 70%);
+}
+
+:root:is([data-theme='tavern'], [data-theme='cyberpunk']) .persona-picker {
+  background: rgb(var(--sibyl-bg));
+  container-type: inline-size;
+}
+
+:root:is([data-theme='tavern'], [data-theme='cyberpunk']) .persona-picker-content {
+  max-width: 58rem;
+  padding: 1.75rem 1.75rem 2.5rem;
+}
+
+:root:is([data-theme='tavern'], [data-theme='cyberpunk']) .persona-picker-intro {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  min-height: 14.5rem;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  margin-bottom: 1.25rem;
+  padding: 1.75rem 2rem;
+  overflow: hidden;
+  border: 1px solid rgb(var(--sibyl-border));
+  border-radius: 0.875rem;
+  background: rgb(var(--sibyl-surface));
+}
+
+:root:is([data-theme='tavern'], [data-theme='cyberpunk']) .persona-picker-intro::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 25%;
+  background: linear-gradient(90deg, rgb(var(--sibyl-surface)), transparent 75%),
+    var(--sibyl-studio-art) right var(--sibyl-studio-art-position) / cover;
+  content: '';
+}
+
+:root:is([data-theme='tavern'], [data-theme='cyberpunk']) .persona-picker-intro h2 {
+  max-width: 15ch;
+  margin-bottom: 0.85rem;
+  font-size: 2.65rem;
+  line-height: 0.99;
+  text-wrap: balance;
+}
+
+:root:is([data-theme='tavern'], [data-theme='cyberpunk']) .persona-picker-intro [role='group'] {
+  margin-bottom: 0.85rem;
+}
+
+:root:is([data-theme='tavern'], [data-theme='cyberpunk']) .persona-picker-intro p {
+  max-width: 43ch;
+  margin-bottom: 0;
+  color: rgb(var(--sibyl-secondary));
+}
+
+:root[data-theme='cyberpunk'] .persona-picker-intro {
+  min-height: 15.5rem;
+  border-radius: 0.375rem;
+  border-block-start-color: rgb(var(--sibyl-accent) / 0.5);
+}
+
+:root[data-theme='cyberpunk'] .persona-picker-intro::before {
+  inset-inline-start: 19%;
+  background-image: linear-gradient(90deg, rgb(var(--sibyl-surface)) 2%, rgb(var(--sibyl-surface) / 0.72) 28%, transparent 75%),
+    var(--sibyl-studio-art);
+}
+
+:root[data-theme='cyberpunk'] .persona-picker-intro::after {
+  position: absolute;
+  inset: 0.625rem 0.625rem auto auto;
+  width: 0.875rem;
+  height: 0.875rem;
+  border-block-start: 1px solid rgb(var(--sibyl-glow) / 0.7);
+  border-inline-end: 1px solid rgb(var(--sibyl-glow) / 0.7);
+  pointer-events: none;
+  content: '';
+}
+
+:root[data-theme='cyberpunk'] .persona-picker-intro [role='group'],
+:root[data-theme='cyberpunk'] .persona-picker-intro [role='group'] button {
+  border-radius: 0.25rem;
+}
+
+@container (max-width: 40rem) {
+  :root:is([data-theme='tavern'], [data-theme='cyberpunk']) .persona-picker-content {
+    display: flex;
+    height: 100%;
+    flex-direction: column;
+    padding: 0;
+  }
+
+  :root:is([data-theme='tavern'], [data-theme='cyberpunk']) .persona-picker-choices {
+    min-height: 0;
+    overflow-y: auto;
+    padding: 1rem;
+  }
+
+  :root:is([data-theme='tavern'], [data-theme='cyberpunk']) .persona-picker-intro {
+    min-height: 0;
+    margin-bottom: 1rem;
+    padding: 1rem 1.25rem;
+  }
+
+  :root:is([data-theme='tavern'], [data-theme='cyberpunk']) .persona-picker-intro::before {
+    opacity: 0.35;
+  }
+
+  :root:is([data-theme='tavern'], [data-theme='cyberpunk']) .persona-picker-intro h2 {
+    max-width: none;
+    font-size: 2.1rem;
+  }
+
+  :root:is([data-theme='tavern'], [data-theme='cyberpunk']) .persona-card {
+    padding: 0.75rem;
+  }
+
+  :root:is([data-theme='tavern'], [data-theme='cyberpunk']) .persona-card-identity {
+    gap: 0.5rem;
+  }
+
+  :root:is([data-theme='tavern'], [data-theme='cyberpunk']) .persona-card[aria-pressed='true'] .persona-card-identity {
+    padding-right: 1.25rem;
+  }
+
+  :root:is([data-theme='tavern'], [data-theme='cyberpunk']) .persona-card-identity .truncate {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  :root:is([data-theme='tavern'], [data-theme='cyberpunk']) .persona-picker-actions {
+    flex-shrink: 0;
+    margin-top: auto;
+    padding: 0.65rem 1rem;
+    border-top: 1px solid rgb(var(--sibyl-border));
+    background: rgb(var(--sibyl-surface));
+  }
+
+  :root[data-theme='cyberpunk'] .persona-picker-actions {
+    row-gap: 0.375rem;
+    padding-block: 0.5rem;
+  }
+
+  :root[data-theme='cyberpunk'] .persona-picker-actions > [role='status'] {
+    flex-basis: 100%;
+  }
+}
+
+html.high-contrast:is([data-theme='tavern'], [data-theme='cyberpunk']) .persona-picker-intro::before {
+  opacity: 0.2;
+}

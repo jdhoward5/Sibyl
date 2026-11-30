@@ -33,7 +33,7 @@ import type {
   VaultSetupRequest
 } from './ipc'
 import type { TtsSettings } from './tts'
-import { ACCENT_THEMES } from './themes'
+import { ACCENT_THEMES, APP_THEMES } from './themes'
 
 export const IPC_LIMITS = {
   id: 128,
@@ -1049,8 +1049,9 @@ export function parseRendererSettingsPatch(value: unknown): RendererSettingsPatc
   }
   if (v.context !== undefined) out.context = parseContextSettings(v.context, `${path}.context`)
   if (v.theme !== undefined) {
-    if (v.theme !== 'dark' && v.theme !== 'light') invalid(`${path}.theme`, 'unsupported theme')
-    out.theme = v.theme
+    const theme = APP_THEMES.find((theme) => theme.key === v.theme)
+    if (!theme && v.theme !== 'light') invalid(`${path}.theme`, 'unsupported theme')
+    out.theme = theme?.key ?? 'light'
   }
   if (v.accent !== undefined) {
     const accent = string(v.accent, `${path}.accent`, 64, false)

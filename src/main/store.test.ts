@@ -63,6 +63,17 @@ function voice(id: string): InstalledVoice {
 }
 
 describe('durable store ordering', () => {
+  it('defaults fresh vaults to Tavern and persists a switch to Classic', async () => {
+    const store = await import('./store')
+    expect((await store.getSettings()).theme).toBe('tavern')
+
+    await store.setSettings({ theme: 'dark', accent: 'rose' })
+    store.lockPrivateVault()
+    await store.unlockPrivateVault('correct horse battery staple')
+
+    expect(await store.getSettings()).toMatchObject({ theme: 'dark', accent: 'rose' })
+  })
+
   it('does not lose concurrent model or voice registry additions', async () => {
     const store = await import('./store')
     await Promise.all([

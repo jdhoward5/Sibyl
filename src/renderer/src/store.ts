@@ -2,7 +2,6 @@ import { useSyncExternalStore } from 'react'
 import type {
   ChatMessage,
   Conversation,
-  ConversationOverrides,
   ContextUsage,
   ContextUsageProjection,
   DownloadProgress,
@@ -13,10 +12,8 @@ import type {
   HardwareInfo,
   InstalledModel,
   Persona,
-  PersonaVoice,
   RoleplayFact,
   SceneDirection,
-  SceneDirectorSettings,
   ScenePersonaOverride,
   PrivateVaultBackup,
   PrivateVaultStatus,
@@ -31,7 +28,6 @@ import type { AppInfo } from '@shared/ipc'
 import type { ExportFormat } from '@shared/export'
 import type { PortableBundlePreview } from '@shared/portable'
 import type { InstalledVoice, TtsSettings, TtsStatus, TtsVoiceDownload } from '@shared/tts'
-import { getAccentTheme, hexToRgbChannels } from '@shared/themes'
 import { contextUsageIsCurrent } from '@shared/context'
 import {
   beginRendererTurn,
@@ -82,17 +78,22 @@ import {
 } from '@shared/sceneDirector'
 import { resolveSpeechVoice, type ResolvedSpeechVoice } from '@shared/voice'
 
-/** Paint the selected accent theme onto documentElement as CSS variables. */
-function applyAccentTheme(key: string | null | undefined): void {
-  const t = getAccentTheme(key)
-  const root = document.documentElement.style
-  root.setProperty('--sibyl-accent', hexToRgbChannels(t.accent))
-  root.setProperty('--sibyl-accent-2', hexToRgbChannels(t.accent2))
-  root.setProperty('--sibyl-glow', hexToRgbChannels(t.glow))
-}
-
 export type View = 'studio' | 'characters' | 'models' | 'settings'
 export type SortKey = 'trending' | 'downloads' | 'likes'
+
+export interface ComposerDraft {
+  text: string
+  mode: 'speak' | 'direct'
+  directionScope: DirectionScope
+  directionTarget: string
+}
+
+export const EMPTY_COMPOSER_DRAFT: ComposerDraft = {
+  text: '',
+  mode: 'speak',
+  directionScope: 'next-beat',
+  directionTarget: 'cast'
+}
 
 export interface DiscoverState {
   query: string
@@ -110,6 +111,7 @@ export interface AppState {
   vault: PrivateVaultStatus | null
   vaultBackups: PrivateVaultBackup[]
   view: View
+  modelSetupConversationId: string | null
   settings: RendererSettings | null
   appInfo: AppInfo | null
   hardware: HardwareInfo | null
@@ -118,6 +120,8 @@ export interface AppState {
   engine: EngineStatus
   conversations: Conversation[]
   activeConversationId: string | null
+  /** Unsent text and composer settings live only in the unlocked renderer. */
+  composerDrafts: ReadonlyMap<string, ComposerDraft>
   installedModels: InstalledModel[]
   downloads: Record<string, DownloadProgress>
   discover: DiscoverState
@@ -154,6 +158,7 @@ const initialState: AppState = {
   vault: null,
   vaultBackups: [],
   view: 'studio',
+  modelSetupConversationId: null,
   settings: null,
   appInfo: null,
   hardware: null,
@@ -169,6 +174,7 @@ const initialState: AppState = {
   },
   conversations: [],
   activeConversationId: null,
+  composerDrafts: new Map(),
   installedModels: [],
   downloads: {},
   discover: {
@@ -684,10 +690,32 @@ async function runTurn(
 // ---------------------------------------------------------------------------
 
 export const actions = {
+  updateComposerDraft(id: string, patch: Partial<ComposerDraft>): void {
+    const drafts = new Map(state.composerDrafts)
+    drafts.set(id, { ...(drafts.get(id) ?? EMPTY_COMPOSER_DRAFT), ...patch })
+    setState({ composerDrafts: drafts })
+  },
+
+  clearSubmittedComposerDraft(id: string, submitted: string): void {
+    if (state.composerDrafts.get(id)?.text === submitted) {
+      actions.updateComposerDraft(id, { text: '' })
+    }
+  },
+
   setView(view: View): void {
     if (view !== 'studio') abandonSceneRun()
     // Leaving (or re-entering) a view dismisses the new-conversation picker overlay.
-    setState({ view, personaPickerOpen: false })
+    setState({
+      view,
+      personaPickerOpen: false,
+      modelSetupConversationId: view === 'models' ? state.modelSetupConversationId : null
+    })
+  },
+
+  openModelSetup(id: string): void {
+    if (state.activeConversationId !== id) return
+    actions.setView('models')
+    setState({ modelSetupConversationId: id })
   },
 
   /** Show the new-conversation character picker over the studio. */
@@ -725,7 +753,7 @@ export const actions = {
     }
     setState({ vault: vaultRes.data })
     if (vaultRes.data.state !== 'unlocked') {
-      setState({ ready: true })
+      setState({ ready: true, composerDrafts: new Map() })
       initialized = false
       return
     }
@@ -824,7 +852,6 @@ export const actions = {
     })
     ttsPlayer.setVolume(state.settings?.tts.volume ?? 1)
 
-    applyAccentTheme(state.settings?.accent)
     applyAccessibilitySettings(state.settings?.accessibility)
 
     // Pull an initial context snapshot for the opening conversation.
@@ -2230,36 +2257,6 @@ export const actions = {
     void actions.refreshContextUsage()
   },
 
-  async setKnowledgeMode(id: string, mode: Conversation['knowledgeMode']): Promise<void> {
-    const conversation = state.conversations.find((item) => item.id === id)
-    if (!conversation || !mode) return
-    const updated = { ...conversation, knowledgeMode: mode, updatedAt: now() }
-    updateConversation(id, () => updated)
-    if (!(await persist(updated))) return
-    await window.sibyl.chat.invalidateSession(id)
-    void actions.refreshContextUsage()
-  },
-
-  async setSceneDirector(id: string, director: SceneDirectorSettings): Promise<void> {
-    const conversation = state.conversations.find((item) => item.id === id)
-    if (!conversation) return
-    const updated = { ...conversation, director, updatedAt: now() }
-    updateConversation(id, () => updated)
-    if (!(await persist(updated))) rollbackOptimisticConversation(conversation)
-  },
-
-  async setSceneVoice(id: string, sceneVoice: PersonaVoice | undefined): Promise<void> {
-    const conversation = state.conversations.find((item) => item.id === id)
-    if (!conversation) return
-    const normalized =
-      sceneVoice && (sceneVoice.voiceId || sceneVoice.rate)
-        ? sceneVoice
-        : undefined
-    const updated = { ...conversation, sceneVoice: normalized, updatedAt: now() }
-    updateConversation(id, () => updated)
-    if (!(await persist(updated))) rollbackOptimisticConversation(conversation)
-  },
-
   async setScenePersonaOverride(
     id: string,
     personaId: string,
@@ -2385,18 +2382,6 @@ export const actions = {
     return true
   },
 
-  /** Set (or clear) the writer's own character for a thread. Rebuilds the session. */
-  async setUserCharacter(id: string, uc: UserCharacter | undefined): Promise<void> {
-    const conv = state.conversations.find((c) => c.id === id)
-    if (!conv) return
-    const clean = uc && (uc.name.trim() || uc.description.trim()) ? uc : undefined
-    const updated = { ...conv, userCharacter: clean, updatedAt: now() }
-    updateConversation(id, () => updated)
-    if (!(await persist(updated))) return
-    await window.sibyl.chat.invalidateSession(id)
-    void actions.refreshContextUsage()
-  },
-
   selectConversation(id: string): void {
     // Switching away from the conversation that's auto-playing stops the loop.
     const leavingRun = state.scenePlay && state.scenePlay.convId !== id
@@ -2410,6 +2395,7 @@ export const actions = {
       activeConversationId: id,
       contextUsage: null,
       view: 'studio',
+      modelSetupConversationId: null,
       personaPickerOpen: false,
       scenePlay: leavingRun ? null : state.scenePlay
     })
@@ -2432,8 +2418,12 @@ export const actions = {
     }
     setState((s) => {
       const conversations = s.conversations.filter((c) => c.id !== id)
+      const composerDrafts = new Map(s.composerDrafts)
+      composerDrafts.delete(id)
       return {
         conversations,
+        composerDrafts,
+        modelSetupConversationId: s.modelSetupConversationId === id ? null : s.modelSetupConversationId,
         unsavedConversationIds: s.unsavedConversationIds.filter((convId) => convId !== id),
         activeConversationId:
           s.activeConversationId === id ? (conversations[0]?.id ?? null) : s.activeConversationId,
@@ -2801,30 +2791,30 @@ export const actions = {
     return branch.id
   },
 
-  /**
-   * Set (or clear) a conversation's per-conversation system-prompt / generation
-   * overrides. Only rebuilds the engine session when the effective system prompt
-   * changed — gen-param tweaks take effect on the next send without a KV rebuild.
-   */
-  async setConversationOverrides(
+  /** Commit the drawer's staged fields in one conversation snapshot. */
+  async saveConversationSettings(
     id: string,
-    overrides: ConversationOverrides | undefined
-  ): Promise<void> {
+    settings: Pick<Conversation, 'overrides' | 'userCharacter' | 'knowledgeMode' | 'director' | 'sceneVoice'>
+  ): Promise<boolean> {
     const conv = state.conversations.find((c) => c.id === id)
-    if (!conv) return
-    const clean: ConversationOverrides = {}
-    if (overrides?.systemPrompt?.trim()) clean.systemPrompt = overrides.systemPrompt
-    if (overrides?.generation) clean.generation = overrides.generation
-    const next = Object.keys(clean).length ? clean : undefined
-
-    const prevPrompt = conv.overrides?.systemPrompt?.trim() ?? ''
-    const nextPrompt = next?.systemPrompt?.trim() ?? ''
-
-    const updated = { ...conv, overrides: next, updatedAt: now() }
+    if (!conv) return false
+    const updated = { ...conv, ...settings, updatedAt: now() }
+    const wasUnsaved = state.unsavedConversationIds.includes(id)
     updateConversation(id, () => updated)
-    if (!(await persist(updated))) return
-    if (prevPrompt !== nextPrompt) await window.sibyl.chat.invalidateSession(id)
+    if (!(await persist(updated))) {
+      if (state.conversations.find((item) => item.id === id) === updated) {
+        rollbackOptimisticConversation(conv)
+        if (!wasUnsaved) {
+          setState((s) => ({ unsavedConversationIds: s.unsavedConversationIds.filter((itemId) => itemId !== id) }))
+        }
+        toast('Conversation settings could not be saved. Try again.', 'error')
+      }
+      return false
+    }
+    const error = await invalidateConversation(id)
+    if (error) toast(error, 'error')
     void actions.refreshContextUsage()
+    return true
   },
 
   /** Render the conversation and prompt the user to save it to a file. */
@@ -2898,7 +2888,6 @@ export const actions = {
     })
     confirmedSettings = nextSettings
     if (nextSettings) {
-      applyAccentTheme(nextSettings.accent)
       applyAccessibilitySettings(nextSettings.accessibility)
       ttsPlayer.setVolume(nextSettings.tts.volume)
     }
@@ -2930,6 +2919,7 @@ export const actions = {
 
   async loadModel(id: string): Promise<void> {
     const model = state.installedModels.find((candidate) => candidate.id === id)
+    const returnTo = state.modelSetupConversationId
     // A queued estimate must not delay load() interrupting an active prompt.
     const fit = state.engine.state === 'generating' ? null
       : await window.sibyl.engine.estimateModelFit(id)
@@ -2949,7 +2939,12 @@ export const actions = {
     if (res.ok && res.data) {
       setState({ engine: res.data })
       toast(`Loaded ${model?.filename ?? id}`, 'success')
-      void actions.refreshContextUsage()
+      if (returnTo && state.view === 'models' && state.modelSetupConversationId === returnTo) {
+        actions.closeModelDetail()
+        actions.selectConversation(returnTo)
+      } else {
+        void actions.refreshContextUsage()
+      }
     } else {
       toast(res.error ?? 'Failed to load model', 'error')
     }
@@ -3089,7 +3084,6 @@ export const actions = {
     if (res.ok && res.data) {
       confirmedSettings = res.data
       setState({ settings: res.data })
-      if (patch.accent) applyAccentTheme(patch.accent)
       if (patch.accessibility) applyAccessibilitySettings(res.data.accessibility)
       if (patch.tts?.volume !== undefined) ttsPlayer.setVolume(patch.tts.volume)
       return true

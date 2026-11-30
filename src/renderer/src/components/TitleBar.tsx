@@ -11,7 +11,7 @@ export function TitleBar() {
   const isMac = appInfo?.platform === 'darwin'
   return (
     <header
-      className={`drag-region flex h-10 shrink-0 items-center justify-between border-b border-sibyl-border/60 bg-sibyl-bg ${
+      className={`app-titlebar drag-region flex h-10 shrink-0 items-center justify-between border-b border-sibyl-border/60 bg-sibyl-bg ${
         isMac ? 'pl-[82px] pr-4' : 'pl-3 pr-[140px]'
       }`}
     >
@@ -19,7 +19,7 @@ export function TitleBar() {
         <div className="sigil-frame h-7 w-7">
           <SibylSigilIcon size={17} />
         </div>
-        <span className="text-[13px] font-semibold tracking-[0.04em] text-sibyl-text">Sibyl</span>
+        <span className="wordmark text-[13px] font-semibold tracking-[0.04em] text-sibyl-text">Sibyl</span>
         {appInfo && (
           <span className="text-[11px] text-sibyl-muted">v{appInfo.version}</span>
         )}

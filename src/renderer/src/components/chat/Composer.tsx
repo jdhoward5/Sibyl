@@ -1,36 +1,37 @@
-import { useRef, useState, useEffect } from 'react'
-import { actions, useStore } from '../../store'
+import { useRef, useEffect } from 'react'
+import { actions, EMPTY_COMPOSER_DRAFT, getState, useStore } from '../../store'
 import { estimateTokens, formatTokens } from '@shared/context'
 import { isScene } from '@shared/scene'
-import type { DirectionScope } from '@shared/types'
+import type { Conversation, DirectionScope } from '@shared/types'
 import { rendererTurnIsBusy } from '@shared/turn'
 import { SendIcon, StopIcon, MegaphoneIcon, SpeakerIcon } from '../../lib/icons'
 
-type Mode = 'speak' | 'direct'
-
-export function Composer() {
-  const [text, setText] = useState('')
-  const [mode, setMode] = useState<Mode>('speak')
-  const [directionScope, setDirectionScope] = useState<DirectionScope>('next-beat')
-  const [directionTarget, setDirectionTarget] = useState('cast')
+export function Composer({ conversation }: { conversation: Conversation }) {
+  const id = conversation.id
+  const { text, mode, directionScope, directionTarget } = useStore(
+    (s) => s.composerDrafts.get(id) ?? EMPTY_COMPOSER_DRAFT
+  )
   const ref = useRef<HTMLTextAreaElement>(null)
   const turnOperation = useStore((s) => s.turnOperation)
   const busy = rendererTurnIsBusy(turnOperation)
   const stopping = turnOperation.phase === 'stopping'
   const generating = turnOperation.phase === 'generating' || stopping
   const hasModel = useStore((s) => Boolean(s.engine.modelId))
-  const conv = useStore((s) => s.conversations.find((c) => c.id === s.activeConversationId))
-  const scene = isScene(conv)
+  const loadingModel = useStore((s) => s.engine.state === 'loading')
+  const scene = isScene(conversation)
   const personas = useStore((s) => s.settings?.personas ?? [])
-  const cast = conv && scene
-    ? (conv.cast ?? []).map((id) => ({
-        id,
+  const cast = scene
+    ? (conversation.cast ?? []).map((personaId) => ({
+        id: personaId,
         name:
-          conv.castSnapshots?.find((snapshot) => snapshot.sourcePersonaId === id)?.persona.name ??
-          personas.find((persona) => persona.id === id)?.name ??
-          id
+          conversation.castSnapshots?.find((snapshot) => snapshot.sourcePersonaId === personaId)?.persona.name ??
+          personas.find((persona) => persona.id === personaId)?.name ??
+          personaId
       }))
     : []
+  const directing = scene && mode === 'direct'
+  const needsTarget = directing && directionTarget !== 'cast' && !cast.some((persona) => persona.id === directionTarget)
+  const canSubmit = hasModel && !loadingModel && !needsTarget
 
   // Auto-grow the textarea up to a cap.
   useEffect(() => {
@@ -42,7 +43,7 @@ export function Composer() {
 
   const submit = async (): Promise<void> => {
     const submitted = text
-    if (busy || !submitted.trim()) return
+    if (busy || !canSubmit || !submitted.trim() || getState().activeConversationId !== id) return
     let accepted: boolean
     if (scene) {
       accepted =
@@ -59,26 +60,39 @@ export function Composer() {
       accepted = await actions.sendMessage(submitted)
     }
     if (accepted) {
-      setText((current) => (current === submitted ? '' : current))
+      actions.clearSubmittedComposerDraft(id, submitted)
     }
   }
 
-  const placeholder = !hasModel
-    ? 'Choose a model to bring this conversation to life…'
-    : scene
-      ? mode === 'direct'
-        ? 'Direct the scene — out-of-character guidance (e.g. “raise the tension”)…'
-        : 'Speak as your character — the next character will respond…'
-      : 'Write a message…  (Enter to send, Shift+Enter for newline)'
+  const placeholder = scene
+    ? directing
+      ? 'Direct the scene (e.g. “raise the tension”)…'
+      : 'Speak as your character…'
+    : 'Write a message…'
 
   return (
     <div className="shrink-0 px-4 pb-4 pt-2">
       <div className="mx-auto max-w-3xl">
+        {(!hasModel || loadingModel) && (
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg border border-sibyl-border bg-sibyl-surface px-3 py-2">
+            <p role="status" className="text-[12.5px] text-sibyl-secondary">
+              {loadingModel
+                ? 'Loading the model… You can keep drafting.'
+                : 'Load a local model to generate a reply. You can start drafting now.'}
+            </p>
+            {!loadingModel && (
+              <button onClick={() => actions.openModelSetup(id)} className="btn-primary h-8 shrink-0">
+                Set up a model
+              </button>
+            )}
+          </div>
+        )}
         {scene && (
           <div className="mb-2 flex flex-wrap items-center gap-1.5">
             <div className="flex items-center gap-0.5 rounded-lg border border-sibyl-border bg-sibyl-surface p-0.5">
               <button
-                onClick={() => setMode('speak')}
+                onClick={() => actions.updateComposerDraft(id, { mode: 'speak' })}
+                aria-pressed={mode === 'speak'}
                 className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[12px] font-semibold transition-colors ${
                   mode === 'speak' ? 'bg-sibyl-accent-2/15 text-sibyl-accent-2' : 'text-sibyl-muted hover:text-sibyl-text'
                 }`}
@@ -87,7 +101,8 @@ export function Composer() {
                 <SpeakerIcon size={13} /> Speak
               </button>
               <button
-                onClick={() => setMode('direct')}
+                onClick={() => actions.updateComposerDraft(id, { mode: 'direct' })}
+                aria-pressed={mode === 'direct'}
                 className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[12px] font-semibold transition-colors ${
                   mode === 'direct' ? 'bg-sibyl-accent/15 text-sibyl-accent' : 'text-sibyl-muted hover:text-sibyl-text'
                 }`}
@@ -105,7 +120,7 @@ export function Composer() {
               <>
                 <select
                   value={directionScope}
-                  onChange={(e) => setDirectionScope(e.target.value as DirectionScope)}
+                  onChange={(e) => actions.updateComposerDraft(id, { directionScope: e.target.value as DirectionScope })}
                   className="input h-7 w-auto py-0 text-[11px]"
                   aria-label="Direction lifetime"
                 >
@@ -116,10 +131,12 @@ export function Composer() {
                 </select>
                 <select
                   value={directionTarget}
-                  onChange={(e) => setDirectionTarget(e.target.value)}
+                  onChange={(e) => actions.updateComposerDraft(id, { directionTarget: e.target.value })}
                   className="input h-7 w-auto py-0 text-[11px]"
                   aria-label="Direction target"
+                  aria-invalid={needsTarget || undefined}
                 >
+                  {needsTarget && <option value={directionTarget} disabled>Character removed. Choose a target.</option>}
                   <option value="cast">Whole cast</option>
                   {cast.map((persona) => (
                     <option key={persona.id} value={persona.id}>{persona.name}</option>
@@ -129,20 +146,21 @@ export function Composer() {
             )}
           </div>
         )}
-        <div className="flex items-end gap-2 rounded-2xl border border-sibyl-border bg-sibyl-surface p-2 shadow-xl transition-colors focus-within:border-sibyl-accent/60">
+        <div className="conversation-composer flex items-end gap-2 rounded-2xl border border-sibyl-border bg-sibyl-surface p-2 shadow-xl transition-colors focus-within:border-sibyl-accent/60">
           <textarea
             ref={ref}
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => actions.updateComposerDraft(id, { text: e.target.value })}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && canSubmit) {
                 e.preventDefault()
                 void submit()
               }
             }}
             rows={1}
+            aria-label={directing ? 'Director note' : 'Message'}
             placeholder={placeholder}
-            className="no-drag selectable max-h-[220px] flex-1 resize-none bg-transparent px-2 py-1.5 text-[15px] text-sibyl-text placeholder:text-sibyl-muted/60 outline-none"
+            className="no-drag selectable min-w-0 max-h-[220px] flex-1 resize-none bg-transparent px-2 py-1.5 text-[15px] text-sibyl-text placeholder:text-sibyl-muted outline-none"
           />
           {generating ? (
             <button
@@ -156,7 +174,7 @@ export function Composer() {
           ) : (
             <button
               onClick={() => void submit()}
-              disabled={busy || !text.trim()}
+              disabled={busy || !canSubmit || !text.trim()}
               className={`h-10 w-10 shrink-0 p-0 ${scene && mode === 'direct' ? 'btn-surface' : 'btn-primary'}`}
               title={scene ? (mode === 'direct' ? 'Add director note' : 'Speak') : 'Send'}
             >

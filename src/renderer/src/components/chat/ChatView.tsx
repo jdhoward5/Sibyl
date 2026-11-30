@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { Conversation, Persona } from '@shared/types'
 import { actions, useStore } from '../../store'
 import { formatTokens } from '@shared/context'
@@ -228,12 +228,12 @@ function PersonaStrip({
   onThreadSettings: () => void
 }) {
   return (
-    <div className="flex shrink-0 items-center gap-3 border-b border-sibyl-border/60 px-3.5 py-3">
+    <div className="conversation-header flex shrink-0 items-center gap-3 border-b border-sibyl-border/60 px-3.5 py-3">
       {/* The persona block itself is the edit affordance — no separate button. */}
       <button
         onClick={onEditPersona}
         title={persona ? 'Edit character' : 'Add a character'}
-        className="no-drag group -mx-1.5 flex min-w-0 flex-1 items-center gap-3 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-sibyl-surface"
+        className="no-drag group -mx-1.5 flex min-w-0 flex-1 items-center gap-3 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-sibyl-surface-2"
       >
         {persona ? (
           <Avatar avatar={persona.avatar} size={40} />
@@ -244,7 +244,7 @@ function PersonaStrip({
         )}
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <span className="truncate text-[15px] font-semibold tracking-tight text-sibyl-text">
+            <span className="conversation-title truncate text-[15px] font-semibold tracking-tight text-sibyl-text">
               {persona ? persona.name : conversation.title}
             </span>
             {persona && (
@@ -276,38 +276,42 @@ function CastChip({
   persona,
   isNext,
   disabled,
+  hasModel,
   onSpeak,
   onRemove
 }: {
   persona: Persona
   isNext: boolean
   disabled: boolean
+  hasModel: boolean
   onSpeak: () => void
   onRemove: () => void
 }) {
   const color = persona.avatar.gradient[0]
   return (
     <div
-      className={`group/chip relative flex shrink-0 items-center gap-1.5 rounded-full border py-1 pl-1 pr-2 transition-colors ${
+      className={`flex shrink-0 items-center gap-1 rounded-full border p-1 transition-colors ${
         isNext ? 'border-sibyl-accent/60 bg-sibyl-accent/[0.08]' : 'border-sibyl-border hover:border-sibyl-accent/40'
       }`}
     >
       <button
         onClick={onSpeak}
-        disabled={disabled}
+        disabled={disabled || !hasModel}
         title={`${persona.name} speaks next`}
-        className="no-drag flex items-center gap-1.5 disabled:cursor-not-allowed disabled:opacity-50"
+        aria-label={`Have ${persona.name} speak next`}
+        className="no-drag flex items-center gap-1.5 rounded-full disabled:cursor-not-allowed"
       >
         <Avatar avatar={persona.avatar} size={24} glow={false} ring={isNext ? color : undefined} />
-        <span className="max-w-[88px] truncate font-mono text-[12px] font-semibold text-sibyl-text">
-          {persona.name.split(/\s+/)[0]}
+        <span className="max-w-[105px] truncate text-[12px] font-semibold text-sibyl-text">
+          {persona.name}
         </span>
       </button>
       <button
         onClick={onRemove}
         disabled={disabled}
         title="Remove from scene"
-        className="no-drag -mr-0.5 text-sibyl-muted opacity-0 transition-opacity hover:text-red-300 disabled:cursor-not-allowed group-hover/chip:opacity-100"
+        aria-label={`Remove ${persona.name} from scene`}
+        className="no-drag flex h-6 w-6 items-center justify-center rounded-full text-sibyl-muted hover:bg-sibyl-surface hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-40"
       >
         <XIcon size={12} />
       </button>
@@ -318,7 +322,9 @@ function CastChip({
 /** Dropdown to add another persona to the cast. */
 function AddCastMenu({ conversation, disabled }: { conversation: Conversation; disabled: boolean }) {
   const [open, setOpen] = useState(false)
+  const menuId = useId()
   const ref = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
   const personas = useStore((s) => s.settings?.personas ?? [])
   const available = personas.filter((p) => !conversation.cast?.includes(p.id))
 
@@ -330,18 +336,39 @@ function AddCastMenu({ conversation, disabled }: { conversation: Conversation; d
     return () => document.removeEventListener('mousedown', onClick)
   }, [])
 
+  const close = (): void => {
+    setOpen(false)
+    trigger.current?.focus()
+  }
+
   return (
-    <div ref={ref} className="relative shrink-0">
+    <div
+      ref={ref}
+      className="relative shrink-0"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && open) {
+          event.preventDefault()
+          event.stopPropagation()
+          close()
+        }
+      }}
+    >
       <button
+        ref={trigger}
         onClick={() => setOpen((o) => !o)}
         disabled={disabled}
         title="Add a character"
-        className="no-drag flex h-8 w-8 items-center justify-center rounded-full border border-dashed border-sibyl-border text-sibyl-muted transition-colors hover:border-sibyl-accent/50 hover:text-sibyl-accent disabled:cursor-not-allowed disabled:opacity-40"
+        aria-expanded={open && !disabled}
+        aria-controls={open && !disabled ? menuId : undefined}
+        className="btn-surface no-drag h-8 shrink-0 px-2"
       >
-        <PlusIcon size={15} />
+        <PlusIcon size={15} /> Add character
       </button>
-      {open && (
-        <div className="absolute left-0 top-10 z-30 max-h-72 w-56 animate-fade-in overflow-y-auto rounded-lg border border-sibyl-border bg-sibyl-surface p-1 shadow-2xl">
+      {open && !disabled && (
+        <div id={menuId} className="absolute right-0 top-10 z-30 max-h-72 w-56 animate-fade-in overflow-y-auto rounded-lg border border-sibyl-border bg-sibyl-surface p-1 shadow-2xl">
           {available.length === 0 ? (
             <div className="px-2.5 py-3 text-center text-[12px] text-sibyl-muted">
               Every character is already in the cast.
@@ -352,7 +379,7 @@ function AddCastMenu({ conversation, disabled }: { conversation: Conversation; d
                 key={p.id}
                 onClick={() => {
                   actions.addCastMember(p.id)
-                  setOpen(false)
+                  close()
                 }}
                 className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-sibyl-surface-2"
               >
@@ -384,11 +411,11 @@ function SceneStrip({
   const run = useStore((s) => (s.scenePlay?.convId === conversation.id ? s.scenePlay : null))
   const playing = run?.status === 'running'
   const busy = useStore((s) => rendererTurnIsBusy(s.turnOperation))
-  const hasModel = useStore((s) => Boolean(s.engine.modelId))
+  const hasModel = useStore((s) => Boolean(s.engine.modelId) && s.engine.state !== 'loading')
   const [clock, setClock] = useState(Date.now())
   const cast = sceneCast(conversation, personas)
   const nextId = nextSpeakerId(conversation, personas)
-  const nextName = cast.find((c) => c.id === nextId)?.name.split(/\s+/)[0]
+  const nextName = cast.find((c) => c.id === nextId)?.name
   const elapsedSeconds = run ? Math.max(0, Math.round((clock - run.startedAt) / 1_000)) : 0
   const deadlineSeconds = run ? Math.round((run.deadlineAt - run.startedAt) / 1_000) : 0
   const runLabel = sceneRunStopLabel(run?.stopReason)
@@ -404,91 +431,96 @@ function SceneStrip({
   }, [runConvId, runStartedAt, runStatus])
 
   return (
-    <div className="shrink-0 border-b border-sibyl-border/60">
-      <div className="flex items-center gap-3 px-3.5 py-2.5">
-      <UsersIcon size={16} className="shrink-0 text-sibyl-accent-2" />
-      <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto py-0.5">
-        {cast.map((p) => (
-          <CastChip
-            key={p.id}
-            persona={p}
-            isNext={p.id === nextId && !playing}
-            disabled={busy || playing}
-            onSpeak={() => void actions.advanceScene(p.id)}
-            onRemove={() => actions.removeCastMember(p.id)}
-          />
-        ))}
-        <AddCastMenu conversation={conversation} disabled={busy || playing} />
-      </div>
+    <div className="conversation-header shrink-0 border-b border-sibyl-border/60">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3.5 py-2.5">
+        <div className="flex min-w-0 flex-[1_1_21rem] items-center gap-2" role="group" aria-label="Scene cast">
+          <UsersIcon size={16} className="shrink-0 text-sibyl-accent-2" />
+          <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto p-1">
+            {cast.map((p) => (
+              <CastChip
+                key={p.id}
+                persona={p}
+                isNext={p.id === nextId && !playing}
+                disabled={busy || playing}
+                hasModel={hasModel}
+                onSpeak={() => void actions.advanceScene(p.id)}
+                onRemove={() => actions.removeCastMember(p.id)}
+              />
+            ))}
+          </div>
+          <AddCastMenu key={conversation.id} conversation={conversation} disabled={busy || playing} />
+        </div>
 
-      <div className="flex shrink-0 items-center gap-1.5 border-l border-sibyl-border/60 pl-2.5">
-        {run?.status === 'narration-error' ? (
-          <>
+        <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2.5">
+          <div className="flex items-center gap-1.5" role="group" aria-label="Scene playback">
+            {run?.status === 'narration-error' ? (
+              <>
+                <button
+                  onClick={() => actions.retrySceneNarration()}
+                  className="btn-surface no-drag h-8 px-2.5 text-[12px]"
+                  title="Retry the failed narration without regenerating this beat"
+                >
+                  <RefreshIcon size={13} /> Retry narration
+                </button>
+                <button
+                  onClick={() => actions.continueSceneMuted()}
+                  className="btn-ghost no-drag h-8 px-2.5 text-[12px]"
+                  title="Continue this run without speech"
+                >
+                  <SpeakerIcon size={13} /> Continue muted
+                </button>
+              </>
+            ) : (
+              <button
+                onClick={() => actions.toggleScenePlay()}
+                disabled={!hasModel || cast.length < 2 || (busy && !playing && run?.status !== 'paused')}
+                className={`no-drag flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[12.5px] font-semibold transition-colors disabled:opacity-40 ${
+                  playing
+                    ? 'bg-sibyl-accent/15 text-sibyl-accent'
+                    : 'btn-surface'
+                }`}
+                title={playing ? 'Pause after the current beat or narration' : 'Run six bounded scene beats'}
+              >
+                {playing ? <PauseIcon size={14} /> : <PlayIcon size={14} />}
+                {run?.pauseAfterCurrent
+                  ? 'Pausing…'
+                  : playing
+                    ? 'Pause'
+                    : run?.status === 'paused'
+                      ? 'Resume'
+                      : run?.status === 'stopped'
+                        ? 'Continue +6'
+                        : 'Play 6'}
+              </button>
+            )}
+            {run && run.status !== 'stopped' && (
+              <button
+                onClick={() => actions.stopScenePlay('manual-stop', true)}
+                className="btn-ghost no-drag h-8 w-8 p-0"
+                title="Stop this run and abort the active scene operation"
+              >
+                <StopIcon size={14} />
+              </button>
+            )}
             <button
-              onClick={() => actions.retrySceneNarration()}
-              className="btn-surface no-drag h-8 px-2.5 text-[12px]"
-              title="Retry the failed narration without regenerating this beat"
+              onClick={() => void actions.advanceScene()}
+              disabled={!hasModel || busy || playing || run?.status === 'narration-error' || cast.length < 2}
+              className="btn-ghost no-drag h-8 w-8 p-0 disabled:opacity-40"
+              title={nextName ? `Advance — ${nextName} speaks next` : 'Advance one beat'}
             >
-              <RefreshIcon size={13} /> Retry narration
+              <StepForwardIcon size={15} />
             </button>
-            <button
-              onClick={() => actions.continueSceneMuted()}
-              className="btn-ghost no-drag h-8 px-2.5 text-[12px]"
-              title="Continue this run without speech"
-            >
-              <SpeakerIcon size={13} /> Continue muted
-            </button>
-          </>
-        ) : (
-          <button
-            onClick={() => actions.toggleScenePlay()}
-            disabled={!hasModel || cast.length < 2 || (busy && !playing && run?.status !== 'paused')}
-            className={`no-drag flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[12.5px] font-semibold transition-colors disabled:opacity-40 ${
-              playing
-                ? 'bg-sibyl-accent/15 text-sibyl-accent'
-                : 'btn-surface'
-            }`}
-            title={playing ? 'Pause after the current beat or narration' : 'Run six bounded scene beats'}
-          >
-            {playing ? <PauseIcon size={14} /> : <PlayIcon size={14} />}
-            {run?.pauseAfterCurrent
-              ? 'Pausing…'
-              : playing
-                ? 'Pause'
-                : run?.status === 'paused'
-                  ? 'Resume'
-                  : run?.status === 'stopped'
-                    ? 'Continue +6'
-                    : 'Play 6'}
-          </button>
-        )}
-        {run && run.status !== 'stopped' && (
-          <button
-            onClick={() => actions.stopScenePlay('manual-stop', true)}
-            className="btn-ghost no-drag h-8 w-8 p-0"
-            title="Stop this run and abort the active scene operation"
-          >
-            <StopIcon size={14} />
-          </button>
-        )}
-        <button
-          onClick={() => void actions.advanceScene()}
-          disabled={!hasModel || busy || playing || run?.status === 'narration-error' || cast.length < 2}
-          className="btn-ghost no-drag h-8 w-8 p-0 disabled:opacity-40"
-          title={nextName ? `Advance — ${nextName} speaks next` : 'Advance one beat'}
-        >
-          <StepForwardIcon size={15} />
-        </button>
-      </div>
+          </div>
 
-      <div className="flex shrink-0 items-center gap-2.5">
-        <ModelPicker />
-        <ContextMeter />
-        <HeaderMenu hasOverrides={Boolean(conversation.overrides)} onFind={onFind} onThreadSettings={onThreadSettings} />
-      </div>
+          <div className="flex items-center gap-2.5 border-l border-sibyl-border/60 pl-2.5">
+            <ModelPicker compact />
+            <ContextMeter />
+            <HeaderMenu hasOverrides={Boolean(conversation.overrides)} onFind={onFind} onThreadSettings={onThreadSettings} />
+          </div>
+        </div>
       </div>
       {run && (
-        <div className="flex items-center justify-between gap-4 border-t border-sibyl-border/40 bg-sibyl-surface/30 px-4 py-1.5 text-[10.5px] text-sibyl-muted">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-0.5 border-t border-sibyl-border/40 bg-sibyl-surface/30 px-4 py-1.5 text-[10.5px] text-sibyl-muted">
           <span className={runLabel && !playing ? 'text-amber-300' : ''}>
             {run.narrationError ||
               runLabel ||
@@ -497,7 +529,7 @@ function SceneStrip({
                 ? `Director fallback: ${run.lastDirectorFallback}`
                 : 'Bounded scene run in progress')}
           </span>
-          <span className="shrink-0 font-mono">
+          <span className="font-mono">
             {run.remainingBeats} beats remaining · {elapsedSeconds}s/{deadlineSeconds}s ·{' '}
             {formatTokens(run.completionTokensUsed)}/{formatTokens(run.completionTokenBudget)} completion tokens
             {conversation.director?.enabled &&
@@ -511,6 +543,7 @@ function SceneStrip({
 
 export function ChatView() {
   const conversation = useStore((s) => s.conversations.find((c) => c.id === s.activeConversationId))
+  const hasModel = useStore((s) => Boolean(s.engine.modelId) && s.engine.state !== 'loading')
   const unsaved = useStore((s) =>
     conversation ? s.unsavedConversationIds.includes(conversation.id) : false
   )
@@ -689,7 +722,9 @@ export function ChatView() {
               <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
                 <p className="max-w-md text-[14px] leading-relaxed text-sibyl-muted">
                   {scene
-                    ? 'Press Play to watch the scene unfold, Step through it beat by beat, or speak and direct below.'
+                    ? hasModel
+                      ? 'Watch the scene unfold with Play, advance one beat, or join in below.'
+                      : 'Your cast is ready. Draft a line or director note while you set up a model.'
                     : persona
                       ? `Write the first beat with ${persona.name} below.`
                     : 'Write below to begin a private, on-device conversation.'}
@@ -730,7 +765,7 @@ export function ChatView() {
             )}
 
             <CompactionStatus />
-            <Composer />
+            {conversation && <Composer key={conversation.id} conversation={conversation} />}
           </>
         )}
       </div>

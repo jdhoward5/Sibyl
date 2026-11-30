@@ -1,7 +1,7 @@
 // Shared domain types used by main, preload and renderer.
 // Keep this file free of any runtime/node imports — it must be safe to load in the renderer.
 
-import type { AccentThemeKey } from './themes'
+import type { AccentThemeKey, AppThemeKey } from './themes'
 import type { TtsSettings } from './tts'
 
 export interface HFModelSummary {
@@ -534,8 +534,9 @@ export interface AppSettings {
   generation: GenerationOptions
   load: Omit<LoadOptions, 'systemPrompt'> & { systemPrompt: string }
   context: ContextSettings
-  theme: 'dark' | 'light'
-  /** Accent palette applied to the chat surface (buttons, caret, user voice). */
+  /** App appearance. The legacy light value resolves to Classic. */
+  theme: AppThemeKey | 'light'
+  /** Accent palette used by the Classic theme. */
   accent: AccentThemeKey
   /**
    * Preferred GPU backend; 'auto' lets the engine decide. The relevant choices

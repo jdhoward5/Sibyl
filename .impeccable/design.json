@@ -1,0 +1,876 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-30T22:32:19.689Z",
+  "title": "Design System: Sibyl",
+  "extensions": {
+    "colorMeta": {
+      "tavern-accent": {
+        "role": "primary",
+        "displayName": "Antique Brass",
+        "tonalRamp": [
+          "oklch(15.0% 0.1012 73.73)",
+          "oklch(26.4% 0.1012 73.73)",
+          "oklch(37.9% 0.1012 73.73)",
+          "oklch(49.3% 0.1012 73.73)",
+          "oklch(60.7% 0.1012 73.73)",
+          "oklch(72.1% 0.1012 73.73)",
+          "oklch(83.6% 0.1012 73.73)",
+          "oklch(95.0% 0.1012 73.73)"
+        ]
+      },
+      "tavern-glow": {
+        "role": "primary",
+        "displayName": "Firelight",
+        "tonalRamp": [
+          "oklch(15.0% 0.0894 76.65)",
+          "oklch(26.4% 0.0894 76.65)",
+          "oklch(37.9% 0.0894 76.65)",
+          "oklch(49.3% 0.0894 76.65)",
+          "oklch(60.7% 0.0894 76.65)",
+          "oklch(72.1% 0.0894 76.65)",
+          "oklch(83.6% 0.0894 76.65)",
+          "oklch(95.0% 0.0894 76.65)"
+        ]
+      },
+      "tavern-accent-2": {
+        "role": "secondary",
+        "displayName": "Rose Copper",
+        "tonalRamp": [
+          "oklch(15.0% 0.0686 32.34)",
+          "oklch(26.4% 0.0686 32.34)",
+          "oklch(37.9% 0.0686 32.34)",
+          "oklch(49.3% 0.0686 32.34)",
+          "oklch(60.7% 0.0686 32.34)",
+          "oklch(72.1% 0.0686 32.34)",
+          "oklch(83.6% 0.0686 32.34)",
+          "oklch(95.0% 0.0686 32.34)"
+        ]
+      },
+      "tavern-wine": {
+        "role": "secondary",
+        "displayName": "Oxblood",
+        "tonalRamp": [
+          "oklch(15.0% 0.0493 18.56)",
+          "oklch(26.4% 0.0493 18.56)",
+          "oklch(37.9% 0.0493 18.56)",
+          "oklch(49.3% 0.0493 18.56)",
+          "oklch(60.7% 0.0493 18.56)",
+          "oklch(72.1% 0.0493 18.56)",
+          "oklch(83.6% 0.0493 18.56)",
+          "oklch(95.0% 0.0493 18.56)"
+        ]
+      },
+      "tavern-bg": {
+        "role": "neutral",
+        "displayName": "Dark Walnut Canvas",
+        "tonalRamp": [
+          "oklch(15.0% 0.0118 48.04)",
+          "oklch(26.4% 0.0118 48.04)",
+          "oklch(37.9% 0.0118 48.04)",
+          "oklch(49.3% 0.0118 48.04)",
+          "oklch(60.7% 0.0118 48.04)",
+          "oklch(72.1% 0.0118 48.04)",
+          "oklch(83.6% 0.0118 48.04)",
+          "oklch(95.0% 0.0118 48.04)"
+        ]
+      },
+      "tavern-sunken": {
+        "role": "neutral",
+        "displayName": "Recessed Walnut",
+        "tonalRamp": [
+          "oklch(15.0% 0.0147 41.53)",
+          "oklch(26.4% 0.0147 41.53)",
+          "oklch(37.9% 0.0147 41.53)",
+          "oklch(49.3% 0.0147 41.53)",
+          "oklch(60.7% 0.0147 41.53)",
+          "oklch(72.1% 0.0147 41.53)",
+          "oklch(83.6% 0.0147 41.53)",
+          "oklch(95.0% 0.0147 41.53)"
+        ]
+      },
+      "tavern-surface": {
+        "role": "neutral",
+        "displayName": "Walnut Panel",
+        "tonalRamp": [
+          "oklch(15.0% 0.0200 45.61)",
+          "oklch(26.4% 0.0200 45.61)",
+          "oklch(37.9% 0.0200 45.61)",
+          "oklch(49.3% 0.0200 45.61)",
+          "oklch(60.7% 0.0200 45.61)",
+          "oklch(72.1% 0.0200 45.61)",
+          "oklch(83.6% 0.0200 45.61)",
+          "oklch(95.0% 0.0200 45.61)"
+        ]
+      },
+      "tavern-surface-2": {
+        "role": "neutral",
+        "displayName": "Raised Walnut",
+        "tonalRamp": [
+          "oklch(15.0% 0.0276 44.66)",
+          "oklch(26.4% 0.0276 44.66)",
+          "oklch(37.9% 0.0276 44.66)",
+          "oklch(49.3% 0.0276 44.66)",
+          "oklch(60.7% 0.0276 44.66)",
+          "oklch(72.1% 0.0276 44.66)",
+          "oklch(83.6% 0.0276 44.66)",
+          "oklch(95.0% 0.0276 44.66)"
+        ]
+      },
+      "tavern-border": {
+        "role": "neutral",
+        "displayName": "Walnut Edge",
+        "tonalRamp": [
+          "oklch(15.0% 0.0504 51.85)",
+          "oklch(26.4% 0.0504 51.85)",
+          "oklch(37.9% 0.0504 51.85)",
+          "oklch(49.3% 0.0504 51.85)",
+          "oklch(60.7% 0.0504 51.85)",
+          "oklch(72.1% 0.0504 51.85)",
+          "oklch(83.6% 0.0504 51.85)",
+          "oklch(95.0% 0.0504 51.85)"
+        ]
+      },
+      "tavern-faint": {
+        "role": "neutral",
+        "displayName": "Faint Parchment Ink",
+        "tonalRamp": [
+          "oklch(15.0% 0.0484 59.36)",
+          "oklch(26.4% 0.0484 59.36)",
+          "oklch(37.9% 0.0484 59.36)",
+          "oklch(49.3% 0.0484 59.36)",
+          "oklch(60.7% 0.0484 59.36)",
+          "oklch(72.1% 0.0484 59.36)",
+          "oklch(83.6% 0.0484 59.36)",
+          "oklch(95.0% 0.0484 59.36)"
+        ]
+      },
+      "tavern-muted": {
+        "role": "neutral",
+        "displayName": "Muted Parchment Ink",
+        "tonalRamp": [
+          "oklch(15.0% 0.0448 64.81)",
+          "oklch(26.4% 0.0448 64.81)",
+          "oklch(37.9% 0.0448 64.81)",
+          "oklch(49.3% 0.0448 64.81)",
+          "oklch(60.7% 0.0448 64.81)",
+          "oklch(72.1% 0.0448 64.81)",
+          "oklch(83.6% 0.0448 64.81)",
+          "oklch(95.0% 0.0448 64.81)"
+        ]
+      },
+      "tavern-secondary": {
+        "role": "neutral",
+        "displayName": "Secondary Parchment Ink",
+        "tonalRamp": [
+          "oklch(15.0% 0.0406 67.23)",
+          "oklch(26.4% 0.0406 67.23)",
+          "oklch(37.9% 0.0406 67.23)",
+          "oklch(49.3% 0.0406 67.23)",
+          "oklch(60.7% 0.0406 67.23)",
+          "oklch(72.1% 0.0406 67.23)",
+          "oklch(83.6% 0.0406 67.23)",
+          "oklch(95.0% 0.0406 67.23)"
+        ]
+      },
+      "tavern-text": {
+        "role": "neutral",
+        "displayName": "Parchment Ink",
+        "tonalRamp": [
+          "oklch(15.0% 0.0356 75.55)",
+          "oklch(26.4% 0.0356 75.55)",
+          "oklch(37.9% 0.0356 75.55)",
+          "oklch(49.3% 0.0356 75.55)",
+          "oklch(60.7% 0.0356 75.55)",
+          "oklch(72.1% 0.0356 75.55)",
+          "oklch(83.6% 0.0356 75.55)",
+          "oklch(95.0% 0.0356 75.55)"
+        ]
+      },
+      "tavern-on-accent": {
+        "role": "neutral",
+        "displayName": "Dark Ink on Brass",
+        "tonalRamp": [
+          "oklch(15.0% 0.0240 51.17)",
+          "oklch(26.4% 0.0240 51.17)",
+          "oklch(37.9% 0.0240 51.17)",
+          "oklch(49.3% 0.0240 51.17)",
+          "oklch(60.7% 0.0240 51.17)",
+          "oklch(72.1% 0.0240 51.17)",
+          "oklch(83.6% 0.0240 51.17)",
+          "oklch(95.0% 0.0240 51.17)"
+        ]
+      },
+      "tavern-contrast-border": {
+        "role": "neutral",
+        "displayName": "Tavern High Contrast Edge",
+        "tonalRamp": [
+          "oklch(15.0% 0.0642 61.50)",
+          "oklch(26.4% 0.0642 61.50)",
+          "oklch(37.9% 0.0642 61.50)",
+          "oklch(49.3% 0.0642 61.50)",
+          "oklch(60.7% 0.0642 61.50)",
+          "oklch(72.1% 0.0642 61.50)",
+          "oklch(83.6% 0.0642 61.50)",
+          "oklch(95.0% 0.0642 61.50)"
+        ]
+      },
+      "classic-accent": {
+        "role": "primary",
+        "displayName": "Arcane Violet",
+        "tonalRamp": [
+          "oklch(15.0% 0.1638 296.39)",
+          "oklch(26.4% 0.1638 296.39)",
+          "oklch(37.9% 0.1638 296.39)",
+          "oklch(49.3% 0.1638 296.39)",
+          "oklch(60.7% 0.1638 296.39)",
+          "oklch(72.1% 0.1638 296.39)",
+          "oklch(83.6% 0.1638 296.39)",
+          "oklch(95.0% 0.1638 296.39)"
+        ]
+      },
+      "classic-glow": {
+        "role": "primary",
+        "displayName": "Arcane Glow",
+        "tonalRamp": [
+          "oklch(15.0% 0.0975 299.72)",
+          "oklch(26.4% 0.0975 299.72)",
+          "oklch(37.9% 0.0975 299.72)",
+          "oklch(49.3% 0.0975 299.72)",
+          "oklch(60.7% 0.0975 299.72)",
+          "oklch(72.1% 0.0975 299.72)",
+          "oklch(83.6% 0.0975 299.72)",
+          "oklch(95.0% 0.0975 299.72)"
+        ]
+      },
+      "classic-accent-2": {
+        "role": "secondary",
+        "displayName": "Arcane Lilac",
+        "tonalRamp": [
+          "oklch(15.0% 0.1348 302.86)",
+          "oklch(26.4% 0.1348 302.86)",
+          "oklch(37.9% 0.1348 302.86)",
+          "oklch(49.3% 0.1348 302.86)",
+          "oklch(60.7% 0.1348 302.86)",
+          "oklch(72.1% 0.1348 302.86)",
+          "oklch(83.6% 0.1348 302.86)",
+          "oklch(95.0% 0.1348 302.86)"
+        ]
+      },
+      "classic-bg": {
+        "role": "neutral",
+        "displayName": "Midnight Canvas",
+        "tonalRamp": [
+          "oklch(15.0% 0.0126 295.09)",
+          "oklch(26.4% 0.0126 295.09)",
+          "oklch(37.9% 0.0126 295.09)",
+          "oklch(49.3% 0.0126 295.09)",
+          "oklch(60.7% 0.0126 295.09)",
+          "oklch(72.1% 0.0126 295.09)",
+          "oklch(83.6% 0.0126 295.09)",
+          "oklch(95.0% 0.0126 295.09)"
+        ]
+      },
+      "classic-sunken": {
+        "role": "neutral",
+        "displayName": "Recessed Midnight",
+        "tonalRamp": [
+          "oklch(15.0% 0.0184 296.51)",
+          "oklch(26.4% 0.0184 296.51)",
+          "oklch(37.9% 0.0184 296.51)",
+          "oklch(49.3% 0.0184 296.51)",
+          "oklch(60.7% 0.0184 296.51)",
+          "oklch(72.1% 0.0184 296.51)",
+          "oklch(83.6% 0.0184 296.51)",
+          "oklch(95.0% 0.0184 296.51)"
+        ]
+      },
+      "classic-surface": {
+        "role": "neutral",
+        "displayName": "Midnight Panel",
+        "tonalRamp": [
+          "oklch(15.0% 0.0190 294.37)",
+          "oklch(26.4% 0.0190 294.37)",
+          "oklch(37.9% 0.0190 294.37)",
+          "oklch(49.3% 0.0190 294.37)",
+          "oklch(60.7% 0.0190 294.37)",
+          "oklch(72.1% 0.0190 294.37)",
+          "oklch(83.6% 0.0190 294.37)",
+          "oklch(95.0% 0.0190 294.37)"
+        ]
+      },
+      "classic-surface-2": {
+        "role": "neutral",
+        "displayName": "Raised Midnight",
+        "tonalRamp": [
+          "oklch(15.0% 0.0281 296.89)",
+          "oklch(26.4% 0.0281 296.89)",
+          "oklch(37.9% 0.0281 296.89)",
+          "oklch(49.3% 0.0281 296.89)",
+          "oklch(60.7% 0.0281 296.89)",
+          "oklch(72.1% 0.0281 296.89)",
+          "oklch(83.6% 0.0281 296.89)",
+          "oklch(95.0% 0.0281 296.89)"
+        ]
+      },
+      "classic-border": {
+        "role": "neutral",
+        "displayName": "Midnight Edge",
+        "tonalRamp": [
+          "oklch(15.0% 0.0357 301.00)",
+          "oklch(26.4% 0.0357 301.00)",
+          "oklch(37.9% 0.0357 301.00)",
+          "oklch(49.3% 0.0357 301.00)",
+          "oklch(60.7% 0.0357 301.00)",
+          "oklch(72.1% 0.0357 301.00)",
+          "oklch(83.6% 0.0357 301.00)",
+          "oklch(95.0% 0.0357 301.00)"
+        ]
+      },
+      "classic-faint": {
+        "role": "neutral",
+        "displayName": "Faint Classic Ink",
+        "tonalRamp": [
+          "oklch(15.0% 0.0346 303.90)",
+          "oklch(26.4% 0.0346 303.90)",
+          "oklch(37.9% 0.0346 303.90)",
+          "oklch(49.3% 0.0346 303.90)",
+          "oklch(60.7% 0.0346 303.90)",
+          "oklch(72.1% 0.0346 303.90)",
+          "oklch(83.6% 0.0346 303.90)",
+          "oklch(95.0% 0.0346 303.90)"
+        ]
+      },
+      "classic-muted": {
+        "role": "neutral",
+        "displayName": "Muted Classic Ink",
+        "tonalRamp": [
+          "oklch(15.0% 0.0316 302.86)",
+          "oklch(26.4% 0.0316 302.86)",
+          "oklch(37.9% 0.0316 302.86)",
+          "oklch(49.3% 0.0316 302.86)",
+          "oklch(60.7% 0.0316 302.86)",
+          "oklch(72.1% 0.0316 302.86)",
+          "oklch(83.6% 0.0316 302.86)",
+          "oklch(95.0% 0.0316 302.86)"
+        ]
+      },
+      "classic-secondary": {
+        "role": "neutral",
+        "displayName": "Secondary Classic Ink",
+        "tonalRamp": [
+          "oklch(15.0% 0.0263 305.78)",
+          "oklch(26.4% 0.0263 305.78)",
+          "oklch(37.9% 0.0263 305.78)",
+          "oklch(49.3% 0.0263 305.78)",
+          "oklch(60.7% 0.0263 305.78)",
+          "oklch(72.1% 0.0263 305.78)",
+          "oklch(83.6% 0.0263 305.78)",
+          "oklch(95.0% 0.0263 305.78)"
+        ]
+      },
+      "classic-text": {
+        "role": "neutral",
+        "displayName": "Classic Ink",
+        "tonalRamp": [
+          "oklch(15.0% 0.0126 306.03)",
+          "oklch(26.4% 0.0126 306.03)",
+          "oklch(37.9% 0.0126 306.03)",
+          "oklch(49.3% 0.0126 306.03)",
+          "oklch(60.7% 0.0126 306.03)",
+          "oklch(72.1% 0.0126 306.03)",
+          "oklch(83.6% 0.0126 306.03)",
+          "oklch(95.0% 0.0126 306.03)"
+        ]
+      },
+      "classic-on-accent": {
+        "role": "neutral",
+        "displayName": "Dark Ink on Violet",
+        "tonalRamp": [
+          "oklch(15.0% 0.0277 301.09)",
+          "oklch(26.4% 0.0277 301.09)",
+          "oklch(37.9% 0.0277 301.09)",
+          "oklch(49.3% 0.0277 301.09)",
+          "oklch(60.7% 0.0277 301.09)",
+          "oklch(72.1% 0.0277 301.09)",
+          "oklch(83.6% 0.0277 301.09)",
+          "oklch(95.0% 0.0277 301.09)"
+        ]
+      },
+      "classic-contrast-border": {
+        "role": "neutral",
+        "displayName": "Classic High Contrast Edge",
+        "tonalRamp": [
+          "oklch(15.0% 0.0405 271.73)",
+          "oklch(26.4% 0.0405 271.73)",
+          "oklch(37.9% 0.0405 271.73)",
+          "oklch(49.3% 0.0405 271.73)",
+          "oklch(60.7% 0.0405 271.73)",
+          "oklch(72.1% 0.0405 271.73)",
+          "oklch(83.6% 0.0405 271.73)",
+          "oklch(95.0% 0.0405 271.73)"
+        ]
+      },
+      "classic-contrast-text": {
+        "role": "neutral",
+        "displayName": "Classic High Contrast Ink",
+        "tonalRamp": [
+          "oklch(15.0% 0.0210 274.01)",
+          "oklch(26.4% 0.0210 274.01)",
+          "oklch(37.9% 0.0210 274.01)",
+          "oklch(49.3% 0.0210 274.01)",
+          "oklch(60.7% 0.0210 274.01)",
+          "oklch(72.1% 0.0210 274.01)",
+          "oklch(83.6% 0.0210 274.01)",
+          "oklch(95.0% 0.0210 274.01)"
+        ]
+      },
+      "tavern-gem-light": {
+        "role": "tertiary",
+        "displayName": "Gem Highlight",
+        "tonalRamp": [
+          "oklch(15.0% 0.0479 221.53)",
+          "oklch(26.4% 0.0479 221.53)",
+          "oklch(37.9% 0.0479 221.53)",
+          "oklch(49.3% 0.0479 221.53)",
+          "oklch(60.7% 0.0479 221.53)",
+          "oklch(72.1% 0.0479 221.53)",
+          "oklch(83.6% 0.0479 221.53)",
+          "oklch(95.0% 0.0479 221.53)"
+        ]
+      },
+      "tavern-gem-blue": {
+        "role": "tertiary",
+        "displayName": "Gem Blue",
+        "tonalRamp": [
+          "oklch(15.0% 0.1396 248.04)",
+          "oklch(26.4% 0.1396 248.04)",
+          "oklch(37.9% 0.1396 248.04)",
+          "oklch(49.3% 0.1396 248.04)",
+          "oklch(60.7% 0.1396 248.04)",
+          "oklch(72.1% 0.1396 248.04)",
+          "oklch(83.6% 0.1396 248.04)",
+          "oklch(95.0% 0.1396 248.04)"
+        ]
+      },
+      "tavern-gem-shadow": {
+        "role": "tertiary",
+        "displayName": "Gem Shadow",
+        "tonalRamp": [
+          "oklch(15.0% 0.1227 260.50)",
+          "oklch(26.4% 0.1227 260.50)",
+          "oklch(37.9% 0.1227 260.50)",
+          "oklch(49.3% 0.1227 260.50)",
+          "oklch(60.7% 0.1227 260.50)",
+          "oklch(72.1% 0.1227 260.50)",
+          "oklch(83.6% 0.1227 260.50)",
+          "oklch(95.0% 0.1227 260.50)"
+        ]
+      },
+      "cyberpunk-accent": {
+        "role": "primary",
+        "displayName": "Signal Cyan",
+        "tonalRamp": [
+          "oklch(15.0% 0.1230 199.64)",
+          "oklch(26.4% 0.1230 199.64)",
+          "oklch(37.9% 0.1230 199.64)",
+          "oklch(49.3% 0.1230 199.64)",
+          "oklch(60.7% 0.1230 199.64)",
+          "oklch(72.1% 0.1230 199.64)",
+          "oklch(83.6% 0.1230 199.64)",
+          "oklch(95.0% 0.1230 199.64)"
+        ]
+      },
+      "cyberpunk-glow": {
+        "role": "primary",
+        "displayName": "Bright Cyan",
+        "tonalRamp": [
+          "oklch(15.0% 0.0817 202.52)",
+          "oklch(26.4% 0.0817 202.52)",
+          "oklch(37.9% 0.0817 202.52)",
+          "oklch(49.3% 0.0817 202.52)",
+          "oklch(60.7% 0.0817 202.52)",
+          "oklch(72.1% 0.0817 202.52)",
+          "oklch(83.6% 0.0817 202.52)",
+          "oklch(95.0% 0.0817 202.52)"
+        ]
+      },
+      "cyberpunk-accent-2": {
+        "role": "secondary",
+        "displayName": "Signal Magenta",
+        "tonalRamp": [
+          "oklch(15.0% 0.1290 347.05)",
+          "oklch(26.4% 0.1290 347.05)",
+          "oklch(37.9% 0.1290 347.05)",
+          "oklch(49.3% 0.1290 347.05)",
+          "oklch(60.7% 0.1290 347.05)",
+          "oklch(72.1% 0.1290 347.05)",
+          "oklch(83.6% 0.1290 347.05)",
+          "oklch(95.0% 0.1290 347.05)"
+        ]
+      },
+      "cyberpunk-bg": {
+        "role": "neutral",
+        "displayName": "Graphite Canvas",
+        "tonalRamp": [
+          "oklch(15.0% 0.0178 252.21)",
+          "oklch(26.4% 0.0178 252.21)",
+          "oklch(37.9% 0.0178 252.21)",
+          "oklch(49.3% 0.0178 252.21)",
+          "oklch(60.7% 0.0178 252.21)",
+          "oklch(72.1% 0.0178 252.21)",
+          "oklch(83.6% 0.0178 252.21)",
+          "oklch(95.0% 0.0178 252.21)"
+        ]
+      },
+      "cyberpunk-sunken": {
+        "role": "neutral",
+        "displayName": "Recessed Steel",
+        "tonalRamp": [
+          "oklch(15.0% 0.0206 249.06)",
+          "oklch(26.4% 0.0206 249.06)",
+          "oklch(37.9% 0.0206 249.06)",
+          "oklch(49.3% 0.0206 249.06)",
+          "oklch(60.7% 0.0206 249.06)",
+          "oklch(72.1% 0.0206 249.06)",
+          "oklch(83.6% 0.0206 249.06)",
+          "oklch(95.0% 0.0206 249.06)"
+        ]
+      },
+      "cyberpunk-surface": {
+        "role": "neutral",
+        "displayName": "Cold Steel Panel",
+        "tonalRamp": [
+          "oklch(15.0% 0.0248 249.09)",
+          "oklch(26.4% 0.0248 249.09)",
+          "oklch(37.9% 0.0248 249.09)",
+          "oklch(49.3% 0.0248 249.09)",
+          "oklch(60.7% 0.0248 249.09)",
+          "oklch(72.1% 0.0248 249.09)",
+          "oklch(83.6% 0.0248 249.09)",
+          "oklch(95.0% 0.0248 249.09)"
+        ]
+      },
+      "cyberpunk-surface-2": {
+        "role": "neutral",
+        "displayName": "Raised Steel",
+        "tonalRamp": [
+          "oklch(15.0% 0.0318 245.54)",
+          "oklch(26.4% 0.0318 245.54)",
+          "oklch(37.9% 0.0318 245.54)",
+          "oklch(49.3% 0.0318 245.54)",
+          "oklch(60.7% 0.0318 245.54)",
+          "oklch(72.1% 0.0318 245.54)",
+          "oklch(83.6% 0.0318 245.54)",
+          "oklch(95.0% 0.0318 245.54)"
+        ]
+      },
+      "cyberpunk-border": {
+        "role": "neutral",
+        "displayName": "Steel Edge",
+        "tonalRamp": [
+          "oklch(15.0% 0.0402 238.34)",
+          "oklch(26.4% 0.0402 238.34)",
+          "oklch(37.9% 0.0402 238.34)",
+          "oklch(49.3% 0.0402 238.34)",
+          "oklch(60.7% 0.0402 238.34)",
+          "oklch(72.1% 0.0402 238.34)",
+          "oklch(83.6% 0.0402 238.34)",
+          "oklch(95.0% 0.0402 238.34)"
+        ]
+      },
+      "cyberpunk-control-edge": {
+        "role": "neutral",
+        "displayName": "Steel Control Edge",
+        "tonalRamp": [
+          "oklch(15.0% 0.0470 230.34)",
+          "oklch(26.4% 0.0470 230.34)",
+          "oklch(37.9% 0.0470 230.34)",
+          "oklch(49.3% 0.0470 230.34)",
+          "oklch(60.7% 0.0470 230.34)",
+          "oklch(72.1% 0.0470 230.34)",
+          "oklch(83.6% 0.0470 230.34)",
+          "oklch(95.0% 0.0470 230.34)"
+        ]
+      },
+      "cyberpunk-faint": {
+        "role": "neutral",
+        "displayName": "Faint Fog Blue",
+        "tonalRamp": [
+          "oklch(15.0% 0.0379 236.71)",
+          "oklch(26.4% 0.0379 236.71)",
+          "oklch(37.9% 0.0379 236.71)",
+          "oklch(49.3% 0.0379 236.71)",
+          "oklch(60.7% 0.0379 236.71)",
+          "oklch(72.1% 0.0379 236.71)",
+          "oklch(83.6% 0.0379 236.71)",
+          "oklch(95.0% 0.0379 236.71)"
+        ]
+      },
+      "cyberpunk-muted": {
+        "role": "neutral",
+        "displayName": "Muted Fog Blue",
+        "tonalRamp": [
+          "oklch(15.0% 0.0329 233.42)",
+          "oklch(26.4% 0.0329 233.42)",
+          "oklch(37.9% 0.0329 233.42)",
+          "oklch(49.3% 0.0329 233.42)",
+          "oklch(60.7% 0.0329 233.42)",
+          "oklch(72.1% 0.0329 233.42)",
+          "oklch(83.6% 0.0329 233.42)",
+          "oklch(95.0% 0.0329 233.42)"
+        ]
+      },
+      "cyberpunk-secondary": {
+        "role": "neutral",
+        "displayName": "Secondary Pale Ink",
+        "tonalRamp": [
+          "oklch(15.0% 0.0246 230.47)",
+          "oklch(26.4% 0.0246 230.47)",
+          "oklch(37.9% 0.0246 230.47)",
+          "oklch(49.3% 0.0246 230.47)",
+          "oklch(60.7% 0.0246 230.47)",
+          "oklch(72.1% 0.0246 230.47)",
+          "oklch(83.6% 0.0246 230.47)",
+          "oklch(95.0% 0.0246 230.47)"
+        ]
+      },
+      "cyberpunk-text": {
+        "role": "neutral",
+        "displayName": "Pale Ink",
+        "tonalRamp": [
+          "oklch(15.0% 0.0138 219.62)",
+          "oklch(26.4% 0.0138 219.62)",
+          "oklch(37.9% 0.0138 219.62)",
+          "oklch(49.3% 0.0138 219.62)",
+          "oklch(60.7% 0.0138 219.62)",
+          "oklch(72.1% 0.0138 219.62)",
+          "oklch(83.6% 0.0138 219.62)",
+          "oklch(95.0% 0.0138 219.62)"
+        ]
+      },
+      "cyberpunk-on-accent": {
+        "role": "neutral",
+        "displayName": "Dark Ink on Cyan",
+        "tonalRamp": [
+          "oklch(15.0% 0.0290 229.01)",
+          "oklch(26.4% 0.0290 229.01)",
+          "oklch(37.9% 0.0290 229.01)",
+          "oklch(49.3% 0.0290 229.01)",
+          "oklch(60.7% 0.0290 229.01)",
+          "oklch(72.1% 0.0290 229.01)",
+          "oklch(83.6% 0.0290 229.01)",
+          "oklch(95.0% 0.0290 229.01)"
+        ]
+      },
+      "cyberpunk-contrast-border": {
+        "role": "neutral",
+        "displayName": "High-Contrast Steel Edge",
+        "tonalRamp": [
+          "oklch(15.0% 0.0634 218.85)",
+          "oklch(26.4% 0.0634 218.85)",
+          "oklch(37.9% 0.0634 218.85)",
+          "oklch(49.3% 0.0634 218.85)",
+          "oklch(60.7% 0.0634 218.85)",
+          "oklch(72.1% 0.0634 218.85)",
+          "oklch(83.6% 0.0634 218.85)",
+          "oklch(95.0% 0.0634 218.85)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Tavern Display",
+        "purpose": "The new-conversation headline at wider picker widths."
+      },
+      "title": {
+        "displayName": "Tavern Conversation Title",
+        "purpose": "The conversation or character name in the chat header."
+      },
+      "prose": {
+        "displayName": "Tavern Transcript",
+        "purpose": "Attributed character prose and the writer’s dialogue."
+      },
+      "body": {
+        "displayName": "Interface Sans",
+        "purpose": "Interface copy, controls, and Classic primary type."
+      },
+      "label": {
+        "displayName": "Monospaced Label",
+        "purpose": "Small uppercase section labels and technical metadata."
+      },
+      "cyberpunk-display": {
+        "displayName": "Cyberpunk Display",
+        "purpose": "The new-conversation headline at wider picker widths."
+      },
+      "cyberpunk-title": {
+        "displayName": "Cyberpunk Conversation Title",
+        "purpose": "The conversation or character name in the chat header."
+      },
+      "cyberpunk-prose": {
+        "displayName": "Cyberpunk Transcript",
+        "purpose": "Geist character dialogue with a comfortable reading rhythm."
+      }
+    },
+    "shadows": [
+      {
+        "name": "primary-action",
+        "value": "0 10px 24px -16px rgb(var(--sibyl-accent, 226 177 111) / 0.8)",
+        "purpose": "Soft accent lift under a primary button."
+      },
+      {
+        "name": "current-navigation",
+        "value": "inset 0 0 0 1px rgb(var(--sibyl-accent, 226 177 111) / 0.32)",
+        "purpose": "Inset brass edge on the current rail item and conversation in Tavern."
+      },
+      {
+        "name": "selected-character",
+        "value": "0 0 0 3px rgb(var(--sibyl-accent, 226 177 111) / 0.1)",
+        "purpose": "Soft brass ring around a selected character choice."
+      },
+      {
+        "name": "cyberpunk-current-navigation",
+        "value": "inset 0 0 0 1px rgb(var(--sibyl-accent, 83 230 237) / 0.48)",
+        "purpose": "Inset cyan edge on the current rail item and conversation in Cyberpunk."
+      }
+    ],
+    "motion": [
+      {
+        "name": "control-colors",
+        "value": "150ms cubic-bezier(0.4, 0, 0.2, 1)",
+        "purpose": "Shared button and rail color transitions."
+      },
+      {
+        "name": "fade-in",
+        "value": "250ms ease-out",
+        "purpose": "New content arrives with a 4px rise and opacity change."
+      },
+      {
+        "name": "shimmer",
+        "value": "1.5s infinite",
+        "purpose": "Loading skeleton."
+      },
+      {
+        "name": "streaming-caret",
+        "value": "1s steps(1) infinite",
+        "purpose": "Generation indicator at the end of streaming prose."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "0.001ms",
+        "purpose": "Suppresses animation and transition motion when the app or operating system requests it."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "picker-compact-container",
+        "value": "max-width: 40rem"
+      },
+      {
+        "name": "picker-grid-sm-viewport",
+        "value": "min-width: 640px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Filled brass for a decision such as starting a conversation.",
+      "html": "<button type=\"button\" class=\"ds-primary\">Begin blank conversation</button>",
+      "css": ".ds-primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 8px; padding: 8px 14px; font: 500 14px/20px 'Geist Variable', Inter, 'Segoe UI', system-ui, sans-serif; transition: background-color 150ms, border-color 150ms, color 150ms; border: 0; background: rgb(var(--sibyl-accent, 226 177 111)); color: rgb(var(--sibyl-on-accent, 31 19 12)); font-weight: 600; box-shadow: 0 10px 24px -16px rgb(var(--sibyl-accent, 226 177 111) / 0.8); }\n.ds-primary:hover { background: rgb(var(--sibyl-glow, 248 207 147)); }\n.ds-primary:active { background: rgb(var(--sibyl-accent-2, 226 170 158)); }\n.ds-primary:disabled { cursor: not-allowed; opacity: 0.4; }\n.ds-primary:focus-visible { outline: 2px solid rgb(var(--sibyl-accent, 226 177 111)); outline-offset: 3px; }\n@media (prefers-reduced-motion: reduce) { .ds-primary { transition-duration: 0.001ms; } }"
+    },
+    {
+      "name": "Surface Button",
+      "kind": "button",
+      "refersTo": "button-surface",
+      "description": "Bordered panel button for a secondary action.",
+      "html": "<button type=\"button\" class=\"ds-surface\">Browse</button>",
+      "css": ".ds-surface { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 8px; padding: 8px 14px; font: 500 14px/20px 'Geist Variable', Inter, 'Segoe UI', system-ui, sans-serif; transition: background-color 150ms, border-color 150ms, color 150ms; border: 1px solid rgb(var(--sibyl-border, 98 68 50)); background: rgb(var(--sibyl-surface, 37 26 21)); color: rgb(var(--sibyl-text, 249 232 209)); }\n.ds-surface:hover { border-color: rgb(var(--sibyl-accent, 226 177 111) / 0.5); background: rgb(var(--sibyl-surface-2, 52 36 29)); }\n.ds-surface:disabled { cursor: not-allowed; opacity: 0.4; }\n.ds-surface:focus-visible { outline: 2px solid rgb(var(--sibyl-accent, 226 177 111)); outline-offset: 3px; }\n@media (prefers-reduced-motion: reduce) { .ds-surface { transition-duration: 0.001ms; } }"
+    },
+    {
+      "name": "Ghost Button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "Quiet action used for Cancel and other supporting choices.",
+      "html": "<button type=\"button\" class=\"ds-ghost\">Cancel</button>",
+      "css": ".ds-ghost { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 8px; padding: 8px 14px; font: 500 14px/20px 'Geist Variable', Inter, 'Segoe UI', system-ui, sans-serif; transition: background-color 150ms, border-color 150ms, color 150ms; border: 0; background: transparent; color: rgb(var(--sibyl-muted, 201 175 151)); }\n.ds-ghost:hover { background: rgb(var(--sibyl-surface-2, 52 36 29)); color: rgb(var(--sibyl-text, 249 232 209)); }\n.ds-ghost:disabled { cursor: not-allowed; opacity: 0.4; }\n.ds-ghost:focus-visible { outline: 2px solid rgb(var(--sibyl-accent, 226 177 111)); outline-offset: 3px; }\n@media (prefers-reduced-motion: reduce) { .ds-ghost { transition-duration: 0.001ms; } }"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Recessed field with a brass border and ring on focus.",
+      "html": "<input class=\"ds-input\" type=\"text\" aria-label=\"Character name\" placeholder=\"Character name\">",
+      "css": ".ds-input { width: 100%; box-sizing: border-box; border: 1px solid rgb(var(--sibyl-border, 98 68 50)); border-radius: 8px; padding: 8px 12px; background: rgb(var(--sibyl-bg, 22 16 13)); color: rgb(var(--sibyl-text, 249 232 209)); caret-color: rgb(var(--sibyl-accent, 226 177 111)); font: 400 14px/20px 'Geist Variable', Inter, 'Segoe UI', system-ui, sans-serif; transition: border-color 150ms, box-shadow 150ms; }\n.ds-input::placeholder { color: rgb(var(--sibyl-muted, 201 175 151) / 0.83); }\n.ds-input:focus { border-color: rgb(var(--sibyl-accent, 226 177 111) / 0.7); box-shadow: 0 0 0 2px rgb(var(--sibyl-accent, 226 177 111) / 0.2); }\n.ds-input:focus-visible { outline: 2px solid rgb(var(--sibyl-accent, 226 177 111)); outline-offset: 3px; }\n@media (prefers-reduced-motion: reduce) { .ds-input { transition-duration: 0.001ms; } }"
+    },
+    {
+      "name": "Primary Rail",
+      "kind": "nav",
+      "refersTo": "nav-rail",
+      "description": "Icon and label navigation with Tavern’s oxblood current state.",
+      "html": "<nav class=\"ds-rail\" aria-label=\"Primary\"><button class=\"ds-rail-item\" type=\"button\" aria-current=\"page\"><svg aria-hidden=\"true\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z\"/></svg><span>Studio</span></button><button class=\"ds-rail-item\" type=\"button\"><svg aria-hidden=\"true\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2\"/><circle cx=\"9\" cy=\"7\" r=\"4\"/><path d=\"M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75\"/></svg><span>Characters</span></button></nav>",
+      "css": ".ds-rail { display: flex; width: 76px; box-sizing: border-box; flex-direction: column; align-items: center; gap: 4px; padding: 12px 0; border-right: 1px solid rgb(var(--sibyl-border, 98 68 50) / 0.6); background: rgb(var(--sibyl-sunken, 26 18 15)); }\n.ds-rail-item { display: flex; width: 66px; height: 56px; align-items: center; justify-content: center; flex-direction: column; gap: 4px; border: 0; border-radius: 8px; background: transparent; color: rgb(var(--sibyl-muted, 201 175 151)); font: 500 9.5px/1.5 'Geist Variable', Inter, 'Segoe UI', system-ui, sans-serif; transition: color 150ms, background-color 150ms; }\n.ds-rail-item:hover { background: rgb(var(--sibyl-surface, 37 26 21)); color: rgb(var(--sibyl-text, 249 232 209)); }\n.ds-rail-item[aria-current=\"page\"] { background: rgb(var(--tavern-wine, 65 33 34)); color: rgb(var(--sibyl-text, 249 232 209)); box-shadow: inset 0 0 0 1px rgb(var(--sibyl-accent, 226 177 111) / 0.32); }\n.ds-rail-item[aria-current=\"page\"] svg { color: rgb(var(--sibyl-glow, 248 207 147)); }\n.ds-rail-item:focus-visible { outline: 2px solid rgb(var(--sibyl-accent, 226 177 111)); outline-offset: 3px; }\n@media (prefers-reduced-motion: reduce) { .ds-rail-item { transition-duration: 0.001ms; } }"
+    },
+    {
+      "name": "Metadata Chip",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "Compact bordered label for model and character metadata.",
+      "html": "<span class=\"ds-chip\">Q4_K_M</span>",
+      "css": ".ds-chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid rgb(var(--sibyl-border, 98 68 50) / 0.7); border-radius: 6px; padding: 2px 8px; background: rgb(var(--sibyl-surface-2, 52 36 29) / 0.7); color: rgb(var(--sibyl-muted, 201 175 151)); font: 500 10.5px/1.5 'Geist Variable', Inter, 'Segoe UI', system-ui, sans-serif; }"
+    },
+    {
+      "name": "Settings Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "A tonal panel for a related set of settings.",
+      "html": "<section class=\"ds-card\"><h2 class=\"ds-card-title\">Accessibility</h2><p class=\"ds-card-description\">Reading, contrast, and motion preferences for the whole app.</p></section>",
+      "css": ".ds-card { border: 1px solid rgb(var(--sibyl-border, 98 68 50) / 0.8); border-radius: 12px; padding: 20px; background: rgb(var(--sibyl-surface, 37 26 21)); }\n.ds-card-title { margin: 0; color: rgb(var(--sibyl-text, 249 232 209)); font: 600 15px/1.5 'Geist Variable', Inter, 'Segoe UI', system-ui, sans-serif; }\n.ds-card-description { margin: 2px 0 0; color: rgb(var(--sibyl-muted, 201 175 151)); font: 400 12.5px/1.5 'Geist Variable', Inter, 'Segoe UI', system-ui, sans-serif; }"
+    },
+    {
+      "name": "Character Choice",
+      "kind": "custom",
+      "refersTo": "persona-choice",
+      "description": "Selectable character card with a brass ring and check mark.",
+      "html": "<button type=\"button\" class=\"ds-choice\" aria-pressed=\"true\"><svg class=\"ds-choice-check\" aria-hidden=\"true\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"20 6 9 17 4 12\"/></svg><span class=\"ds-choice-identity\"><span class=\"ds-choice-avatar\" aria-hidden=\"true\">NT</span><span><strong class=\"ds-choice-name\">The Notetaker</strong><span class=\"ds-choice-role\">Worldbuilding aide</span></span></span><span class=\"ds-choice-brief\">A neutral, organized assistant for worldbuilding.</span><span class=\"ds-choice-tag\">assistant</span></button>",
+      "css": ".ds-choice { position: relative; display: flex; flex-direction: column; align-items: flex-start; border: 1px solid rgb(var(--sibyl-border, 98 68 50)); border-radius: 8px; padding: 16px; background: rgb(var(--sibyl-surface, 37 26 21)); color: rgb(var(--sibyl-text, 249 232 209)); text-align: left; font: 400 14px/1.5 'Geist Variable', Inter, 'Segoe UI', system-ui, sans-serif; transition: border-color 150ms; }\n.ds-choice:hover { border-color: rgb(var(--sibyl-accent, 226 177 111) / 0.4); }\n.ds-choice[aria-pressed=\"true\"] { border-color: rgb(var(--sibyl-accent, 226 177 111) / 0.6); box-shadow: 0 0 0 3px rgb(var(--sibyl-accent, 226 177 111) / 0.1); }\n.ds-choice-check { display: none; position: absolute; top: 12px; right: 12px; color: rgb(var(--sibyl-accent, 226 177 111)); }\n.ds-choice[aria-pressed=\"true\"] .ds-choice-check { display: block; }\n.ds-choice-identity { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; padding-right: 20px; }\n.ds-choice-avatar { display: grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0; border-radius: 9999px; background: linear-gradient(140deg, #b8b8c0, #4a4a52); color: #0a0a0b; font: 700 14px/1 'JetBrains Mono Variable', 'JetBrains Mono', 'Cascadia Code', Consolas, monospace; }\n.ds-choice-name { font-weight: 600; }\n.ds-choice-role { display: block; color: rgb(var(--sibyl-muted, 201 175 151)); font-size: 12px; }\n.ds-choice-brief { margin-bottom: 12px; color: rgb(var(--sibyl-secondary, 222 199 176)); font-size: 12.5px; line-height: 1.55; }\n.ds-choice-tag { border: 1px solid rgb(var(--sibyl-border, 98 68 50)); border-radius: 9999px; padding: 2px 8px; color: rgb(var(--sibyl-muted, 201 175 151)); font: 400 10px/1.5 'JetBrains Mono Variable', 'JetBrains Mono', 'Cascadia Code', Consolas, monospace; }\n.ds-choice:focus-visible { outline: 2px solid rgb(var(--sibyl-accent, 226 177 111)); outline-offset: 3px; }\n@media (prefers-reduced-motion: reduce) { .ds-choice { transition-duration: 0.001ms; } }"
+    },
+    {
+      "name": "Attributed Transcript",
+      "kind": "custom",
+      "refersTo": "attributed-prose",
+      "description": "Speaker labels and selectable prose on the conversation canvas.",
+      "html": "<div class=\"ds-transcript\"><div class=\"ds-writer-line\"><div class=\"ds-speaker\">You</div><p class=\"ds-dialogue\">What did you see by the river?</p></div><div><div class=\"ds-speaker\">Sibyl</div><p class=\"ds-dialogue\">A lantern on the far bank.</p></div></div>",
+      "css": ".ds-transcript { display: grid; gap: 26px; padding: 20px; background: rgb(var(--sibyl-bg, 22 16 13)); color: rgb(var(--sibyl-text, 249 232 209)); }\n.ds-writer-line { border-left: 2px solid rgb(var(--sibyl-accent-2, 226 170 158)); padding-left: 16px; color: rgb(var(--sibyl-secondary, 222 199 176)); }\n.ds-speaker { margin-bottom: 6px; color: rgb(var(--sibyl-accent, 226 177 111)); font: 400 11px/1.5 'JetBrains Mono Variable', 'JetBrains Mono', 'Cascadia Code', Consolas, monospace; text-transform: uppercase; letter-spacing: 0.08em; }\n.ds-writer-line > .ds-speaker { color: rgb(var(--sibyl-accent-2, 226 170 158)); }\n.ds-dialogue { margin: 0; font: 400 1.1875rem/1.55 'Alegreya Variable', Georgia, serif; user-select: text; }\n.ds-writer-line > .ds-dialogue { font-style: italic; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Writing Studio",
+    "overview": "Tavern gives Sibyl a firelit writing room through warm walnut surfaces, parchment ink, and storybook type. The desktop workspace keeps conversation navigation, character choices, and writing controls close at hand.\n\nTavern is the fresh-install default. Classic preserves the original midnight palette and independent accent presets for existing profiles. Cyberpunk is an opt-in theme with cold steel surfaces, precise neon accents, and angular headlines. Writers can choose among the three themes in Appearance.",
+    "keyCharacteristics": [
+      "Walnut surfaces, brass actions, and oxblood current selections in Tavern.",
+      "Local serif type for Tavern titles and dialogue, with compact sans-serif controls.",
+      "Cold steel surfaces, cyan actions, and magenta writer attribution in Cyberpunk.",
+      "Tavern’s hearth and dice and Cyberpunk’s original rainlit metro artwork appear in the new-conversation header and Appearance preview.",
+      "Compact Cyberpunk casting puts its status on a separate line above the right-aligned actions.",
+      "Persistent desktop navigation with a centered reading column."
+    ],
+    "rules": [
+      {
+        "name": "The Artwork Rule",
+        "body": "Keep the Tavern hearth and Cyberpunk metro artwork in their new-conversation headers and Appearance previews. Preserve the gradient under the header copy and reduce header image opacity in compact and high-contrast layouts.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do style new controls with semantic theme colors so they follow the active palette.",
+      "Do maintain visible keyboard focus, high-contrast borders, text scaling, and reduced-motion behavior.",
+      "Do keep speaker attribution visible and dialogue selectable."
+    ],
+    "donts": [
+      "Don't extend the hearth artwork to transcripts, conversation lists, or settings forms.",
+      "Don't apply Classic accent presets to Tavern."
+    ]
+  }
+}

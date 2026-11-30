@@ -132,7 +132,7 @@ function createWindow(policy: RendererUrlPolicy): void {
     // a no-op on macOS, so the two are mutually exclusive by platform.
     ...(isMac
       ? { trafficLightPosition: { x: 14, y: 13 } }
-      : { titleBarOverlay: { color: '#0b0c14', symbolColor: '#8b8fa8', height: 40 } }),
+      : { titleBarOverlay: { color: '#00000000', symbolColor: '#d2c9bf', height: 40 } }),
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.cjs'),
       contextIsolation: true,

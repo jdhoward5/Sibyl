@@ -159,7 +159,7 @@ function CodeBlock({ code, lang }: { code: string; lang?: string }) {
     })
   }
   return (
-    <div className="group relative my-3 overflow-hidden rounded-lg border border-sibyl-border bg-[#0a0b12]">
+    <div className="group relative my-3 overflow-hidden rounded-lg border border-sibyl-border bg-sibyl-sunken">
       <div className="flex items-center justify-between border-b border-sibyl-border/70 bg-sibyl-surface-2/50 px-3 py-1.5">
         <span className="font-mono text-[11px] uppercase tracking-wide text-sibyl-muted">
           {lang || 'code'}

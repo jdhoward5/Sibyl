@@ -135,13 +135,24 @@ export const SparkIcon = (p: IconProps) => (
   </Icon>
 )
 export const SibylSigilIcon = (p: IconProps) => (
-  <Icon {...p}>
-    <path d="M12 2.75 20.25 12 12 21.25 3.75 12 12 2.75Z" />
-    <path d="m12 6.6 1.35 4.05L17.4 12l-4.05 1.35L12 17.4l-1.35-4.05L6.6 12l4.05-1.35L12 6.6Z" />
-    <circle cx="12" cy="2.75" r=".7" fill="currentColor" stroke="none" />
-    <circle cx="20.25" cy="12" r=".7" fill="currentColor" stroke="none" />
-    <circle cx="12" cy="21.25" r=".7" fill="currentColor" stroke="none" />
-    <circle cx="3.75" cy="12" r=".7" fill="currentColor" stroke="none" />
+  <Icon overflow="visible" {...p}>
+    <g className="sibyl-sigil-outline">
+      <path d="M12 2.75 20.25 12 12 21.25 3.75 12 12 2.75Z" />
+      <path className="sibyl-sigil-center" d="m12 6.6 1.35 4.05L17.4 12l-4.05 1.35L12 17.4l-1.35-4.05L6.6 12l4.05-1.35L12 6.6Z" />
+      <circle cx="12" cy="2.75" r=".7" fill="currentColor" stroke="none" />
+      <circle cx="20.25" cy="12" r=".7" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="21.25" r=".7" fill="currentColor" stroke="none" />
+      <circle cx="3.75" cy="12" r=".7" fill="currentColor" stroke="none" />
+    </g>
+    <g className="sibyl-sigil-gem" stroke="none">
+      <path d="M12 2.75 20.25 12 12 21.25 3.75 12Z" fill="rgb(var(--tavern-gem-shadow))" />
+      <path d="M12 2.75 20.25 12H3.75Z" fill="rgb(var(--tavern-gem-blue))" />
+      <path d="M12 2.75 9 11.5 3.75 12Z" fill="rgb(var(--tavern-gem-light) / 0.75)" />
+      <path d="M3.75 12 9 11.5 12 21.25Z" fill="rgb(var(--tavern-gem-blue) / 0.68)" />
+      <path d="M12 3.5 15 11.5 12 16.25 9 11.5Z" fill="rgb(var(--tavern-gem-light) / 0.38)" />
+      <path d="M10 8.1 10.8 10.25 12.95 11.05 10.8 11.85 10 14 9.2 11.85 7.05 11.05 9.2 10.25Z" fill="rgb(var(--tavern-gem-light))" />
+      <path d="M12 2.75 20.25 12 12 21.25 3.75 12Z" stroke="rgb(var(--tavern-gem-light) / 0.82)" strokeWidth="1" />
+    </g>
   </Icon>
 )
 export const EditIcon = (p: IconProps) => (

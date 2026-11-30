@@ -133,6 +133,41 @@ beforeEach(async () => {
   bridge.engine.load.mockResolvedValue({ ok: false, error: 'Synthetic load result' })
 })
 
+describe('composer drafts', () => {
+  it('clears only the originating submitted text and preserves newer edits', () => {
+    const first = conversation()
+    const second = { ...first, id: 'conversation-b' }
+    getState().conversations = [first, second]
+    actions.updateComposerDraft(first.id, { text: 'First draft' })
+    actions.selectConversation(second.id)
+    actions.updateComposerDraft(second.id, { text: 'Second draft' })
+    actions.updateComposerDraft(first.id, { text: 'First draft with more text' })
+    actions.clearSubmittedComposerDraft(first.id, 'First draft')
+    expect(getState().composerDrafts.get(first.id)?.text).toBe('First draft with more text')
+    actions.clearSubmittedComposerDraft(first.id, 'First draft with more text')
+    expect(getState().composerDrafts.get(first.id)?.text).toBe('')
+    expect(getState().composerDrafts.get(second.id)?.text).toBe('Second draft')
+    expect(bridge.conversations.save).not.toHaveBeenCalled()
+  })
+})
+
+describe('conversation settings commit', () => {
+  it('keeps the prior knowledge and overrides if the combined save fails', async () => {
+    const before = { ...conversation(), knowledgeMode: 'scoped' as const }
+    getState().conversations = [before]
+    bridge.conversations.save.mockResolvedValueOnce({ ok: false, error: 'Disk unavailable' })
+
+    expect(await actions.saveConversationSettings(before.id, {
+      knowledgeMode: 'public-only', overrides: { systemPrompt: 'Synthetic prompt' }
+    })).toBe(false)
+
+    expect(bridge.conversations.save).toHaveBeenCalledTimes(1)
+    expect(getState().conversations[0]).toBe(before)
+    expect(getState().unsavedConversationIds).toEqual([])
+    expect(bridge.chat.invalidateSession).not.toHaveBeenCalled()
+  })
+})
+
 describe('model load memory preflight', () => {
   it('uses the main-process estimate for an over-budget warning', async () => {
     const gib = 1024 ** 3

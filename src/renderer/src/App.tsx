@@ -1,4 +1,5 @@
-import { useEffect } from 'react'
+import { useEffect, useLayoutEffect } from 'react'
+import { DEFAULT_APP_THEME, getAccentTheme, hexToRgbChannels, resolveAppTheme } from '@shared/themes'
 import { actions, useStore } from './store'
 import { TitleBar } from './components/TitleBar'
 import { Rail } from './components/Rail'
@@ -13,6 +14,8 @@ import { VaultGate } from './components/VaultGate'
 export default function App() {
   const ready = useStore((s) => s.ready)
   const vault = useStore((s) => s.vault)
+  const savedTheme = useStore((s) => s.settings?.theme)
+  const accent = useStore((s) => s.settings?.accent)
   const view = useStore((s) => s.view)
   const turnPhase = useStore((s) => s.turnOperation.phase)
   const speakingMessageId = useStore((s) => s.speakingMessageId)
@@ -33,8 +36,22 @@ export default function App() {
     void actions.init()
   }, [])
 
+  const appTheme = vault?.state === 'uninitialized' && !vault.migrationRequired
+    ? DEFAULT_APP_THEME
+    : resolveAppTheme(savedTheme)
+
+  useLayoutEffect(() => {
+    if (!ready) return
+    const root = document.documentElement
+    const palette = getAccentTheme(accent)
+    root.dataset.theme = appTheme
+    root.style.setProperty('--sibyl-classic-accent', hexToRgbChannels(palette.accent))
+    root.style.setProperty('--sibyl-classic-accent-2', hexToRgbChannels(palette.accent2))
+    root.style.setProperty('--sibyl-classic-glow', hexToRgbChannels(palette.glow))
+  }, [appTheme, accent, ready])
+
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-sibyl-bg text-sibyl-text">
+    <div className="flex h-full flex-col overflow-hidden bg-sibyl-bg text-sibyl-text">
       <TitleBar />
       {!ready ? (
         <div

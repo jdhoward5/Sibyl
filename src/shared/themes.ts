@@ -1,9 +1,20 @@
-// Accent themes for Sibyl's chat surface. Pure data + helpers — safe to load in
-// the renderer (no node/electron imports). Each theme recolors the app's accent
-// pair (and glow) which the Tailwind `sibyl-accent` / `sibyl-accent-2` / `sibyl-glow`
-// utilities resolve from CSS variables, so a switch repaints buttons, the user
-// bubble, the assistant caret, the composer focus ring, swatches, etc.
+export const APP_THEMES = [
+  { key: 'dark', label: 'Classic', description: 'Midnight surfaces and your choice of accent.' },
+  { key: 'tavern', label: 'Tavern', description: 'Firelit oak, antique brass, and storybook type.' },
+  { key: 'cyberpunk', label: 'Cyberpunk', description: 'Rainlit streets, neon accents, and angular type.' }
+] as const
 
+export type AppThemeKey = (typeof APP_THEMES)[number]['key']
+
+export const CLASSIC_THEME: AppThemeKey = 'dark'
+export const DEFAULT_APP_THEME: AppThemeKey = 'tavern'
+
+/** Older settings accept `light`, which used the same appearance as Classic. */
+export function resolveAppTheme(key: unknown): AppThemeKey {
+  return APP_THEMES.find((theme) => theme.key === key)?.key ?? CLASSIC_THEME
+}
+
+// Classic supports independent accent palettes. Other themes set the full palette in CSS.
 export interface AccentTheme {
   key: string
   label: string

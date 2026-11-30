@@ -1,0 +1,26 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "src/renderer/src/index.css"
+        ],
+        "createdAt": "2026-11-30T21:49:43.467Z",
+        "reason": "Agent review: the selector styles a semantic Markdown blockquote, where the left rule marks quoted text. The stylesheet scan found only this use."
+      },
+      {
+        "rule": "design-system-font",
+        "value": "theme('fontfamily.sans')",
+        "files": [
+          "src/renderer/src/index.css"
+        ],
+        "createdAt": "2026-11-30T22:06:29.904Z",
+        "reason": "Agent review: Tailwind resolves this declaration to the Geist stack already documented in DESIGN.md, as verified in the production CSS."
+      }
+    ]
+  }
+}

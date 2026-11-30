@@ -43,11 +43,11 @@ export function ConversationList() {
     : conversations
 
   return (
-    <div className="flex w-[262px] shrink-0 flex-col border-r border-sibyl-border/60 bg-sibyl-sunken">
+    <div className="conversation-list flex w-[262px] shrink-0 flex-col border-r border-sibyl-border/60 bg-sibyl-sunken">
       <div className="flex flex-col gap-2 p-3">
         <button
           onClick={() => actions.openPersonaPicker()}
-          className="flex h-10 w-full items-center justify-center gap-2 rounded-md border border-sibyl-accent/35 bg-sibyl-accent/[0.07] text-[13px] font-semibold text-sibyl-accent transition-colors hover:bg-sibyl-accent/15"
+          className="new-conversation flex h-10 w-full items-center justify-center gap-2 rounded-md border border-sibyl-accent/35 bg-sibyl-accent/[0.07] text-[13px] font-semibold text-sibyl-accent transition-colors hover:bg-sibyl-accent/15"
         >
           <PlusIcon size={15} /> New conversation
         </button>
@@ -98,7 +98,7 @@ export function ConversationList() {
                 active ? 'bg-sibyl-surface-2' : 'hover:bg-sibyl-surface'
               }`}
             >
-              {active && <span className="absolute left-0 top-2.5 bottom-2.5 w-0.5 rounded bg-sibyl-accent" />}
+              {active && <span className="conversation-active-mark absolute left-0 top-2.5 bottom-2.5 w-0.5 rounded bg-sibyl-accent" />}
               {editingId === c.id ? (
                 <div className="px-3 py-2.5">
                   <input

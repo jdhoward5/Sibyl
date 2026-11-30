@@ -5,7 +5,7 @@ import { XIcon, DownloadIcon, CheckIcon, HeartIcon, ExternalLinkIcon } from '../
 import { useDialogFocus } from '../../lib/useDialogFocus'
 import { useModelFit } from '../../lib/useModelFit'
 import { ModelFitHint } from '../models/ModelFitHint'
-import { searchModelSize } from '@shared/hardwareFit'
+import { searchModelSize, type ModelFitEstimate } from '@shared/hardwareFit'
 
 function recommendationFor(quant: string | undefined): string | null {
   if (!quant) return null
@@ -21,15 +21,25 @@ export function ModelDetailDrawer() {
   const detail = useStore((s) => s.discover.selected)
   const loading = useStore((s) => s.discover.detailLoading)
   const dialogRef = useDialogFocus<HTMLDivElement>(close, loading || Boolean(detail))
-  const downloads = useStore((s) => s.downloads)
-  const installed = useStore((s) => s.installedModels)
   const contextSize = useStore((s) => s.settings?.load.contextSize)
+  const { fitFor, parameters } = useModelFit()
 
   if (!loading && !detail) return null
 
-  const sortedFiles = detail
-    ? groupGgufFiles(detail.ggufFiles).sort((a, b) => quantRank(b.quant) - quantRank(a.quant))
-    : []
+  const modelSize = detail && searchModelSize(detail.id.split('/').pop() ?? '')?.paramLabel
+  const files = groupGgufFiles(detail?.ggufFiles ?? []).map((file) => {
+    const fit = fitFor({
+      sizeBytes: file.size ?? 0,
+      paramLabel: searchModelSize(file.rfilename)?.paramLabel ?? modelSize ?? undefined
+    })
+    const suggested = file.complete && file.quant?.toUpperCase() === 'Q4_K_M' && fit?.severity === 'comfortable'
+    return { file, fit, suggested }
+  }).sort((a, b) =>
+    Number(b.suggested) - Number(a.suggested) ||
+    Number(b.fit?.severity === 'comfortable') - Number(a.fit?.severity === 'comfortable') ||
+    Number(a.fit?.severity === 'infeasible') - Number(b.fit?.severity === 'infeasible') ||
+    quantRank(b.file.quant) - quantRank(a.file.quant)
+  )
 
   return (
     <div className="no-drag fixed bottom-0 left-0 right-0 top-10 z-40 flex justify-end">
@@ -102,20 +112,27 @@ export function ModelDetailDrawer() {
 
             <div className="flex-1 overflow-y-auto p-5">
               <h3 className="mb-3 text-[13px] font-semibold uppercase tracking-wide text-sibyl-muted">
-                Quantizations ({sortedFiles.length})
+                Model files ({files.length})
               </h3>
               <p className="mb-4 text-[12px] leading-relaxed text-sibyl-secondary">
-                Fit estimates use each complete file’s size at {contextSize?.toLocaleString()} tokens of context,
-                with room reserved for the OS. Lower quantization or shorter context can help a model fit.
+                Start with a file that likely fits. Smaller files use less memory, and these estimates
+                leave room for the OS at {contextSize?.toLocaleString()} tokens of context.
               </p>
-              {sortedFiles.length === 0 && (
+              {files.length === 0 && (
                 <p className="text-[13px] text-sibyl-muted">
                   No GGUF quantizations found in this repo.
                 </p>
               )}
               <div className="flex flex-col gap-2">
-                {sortedFiles.map((f) => (
-                  <FileRow key={f.rfilename} file={f} repoId={detail.id} downloads={downloads} installed={installed} />
+                {files.map(({ file, fit, suggested }) => (
+                  <FileRow
+                    key={file.rfilename}
+                    file={file}
+                    repoId={detail.id}
+                    fit={fit}
+                    suggested={suggested}
+                    unified={parameters?.resources.unifiedMemory}
+                  />
                 ))}
               </div>
 
@@ -141,24 +158,25 @@ export function ModelDetailDrawer() {
 function FileRow({
   file,
   repoId,
-  downloads,
-  installed
+  fit,
+  suggested,
+  unified
 }: {
   file: GgufDownloadGroup
   repoId: string
-  downloads: Record<string, { id: string; filename: string; status: string }>
-  installed: { repoId: string; filename: string }[]
+  fit: ModelFitEstimate | null
+  suggested: boolean
+  unified?: boolean
 }) {
   const id = `${repoId}/${file.rfilename}`.replace(/[^a-zA-Z0-9._/-]/g, '_')
-  const dl = downloads[id]
-  const isInstalled = installed.some(
-    (m) => m.repoId === repoId && canonicalGgufFilename(m.filename) === file.rfilename
-  )
-  const busy = dl && (dl.status === 'downloading' || dl.status === 'queued' || dl.status === 'verifying')
+  const download = useStore((s) => s.downloads[id])
+  const installed = useStore((s) => s.installedModels.find(
+    (model) => model.repoId === repoId && canonicalGgufFilename(model.filename) === file.rfilename
+  ))
+  const setup = useStore((s) => s.modelSetupConversationId !== null)
+  const loadingModel = useStore((s) => s.engine.state === 'loading')
+  const busy = download && (download.status === 'downloading' || download.status === 'queued' || download.status === 'verifying')
   const rec = recommendationFor(file.quant)
-  const { fitFor, parameters } = useModelFit()
-  const fit = fitFor({ sizeBytes: file.size ?? 0, paramLabel: (searchModelSize(file.rfilename) ?? searchModelSize(repoId.split('/').pop() ?? ''))?.paramLabel })
-  const suggested = file.complete && file.quant?.toUpperCase() === 'Q4_K_M' && fit?.severity === 'comfortable'
 
   return (
     <div className={`card p-3 ${suggested ? 'border-emerald-300/30' : ''}`}>
@@ -174,7 +192,15 @@ function FileRow({
           {rec && <div className="mt-0.5 text-[11px] text-sibyl-secondary">{rec}</div>}
         </div>
         <span className="shrink-0 text-[12px] text-sibyl-muted">{file.size ? formatBytes(file.size) : ''}</span>
-        {isInstalled ? (
+        {installed && setup && (!installed.availability || installed.availability === 'available') ? (
+          <button
+            onClick={() => void actions.loadModel(installed.id)}
+            disabled={loadingModel}
+            className="btn-primary h-8 shrink-0"
+          >
+            {loadingModel ? 'Loading…' : 'Load and return'}
+          </button>
+        ) : installed ? (
           <span className="flex shrink-0 items-center gap-1 text-[12px] text-emerald-300">
             <CheckIcon size={15} /> Installed
           </span>
@@ -185,7 +211,7 @@ function FileRow({
         ) : (
           <button
             onClick={() => actions.startDownload(repoId, file.rfilename)}
-            className="btn-primary h-8 shrink-0"
+            className={`${fit?.severity === 'infeasible' ? 'btn-surface' : 'btn-primary'} h-8 shrink-0`}
           >
             <DownloadIcon size={14} /> Get
           </button>
@@ -193,7 +219,7 @@ function FileRow({
       </div>
       {suggested && <div className="mt-2 text-[11px] font-medium text-emerald-200">Suggested for your hardware</div>}
       {file.size ? (
-        <ModelFitHint fit={fit} unified={parameters?.resources.unifiedMemory} />
+        <ModelFitHint fit={fit} unified={unified} />
       ) : <p className="mt-2 text-[11px] text-sibyl-secondary">Fit unknown · {file.complete ? 'File size unavailable' : 'Incomplete shard set'}</p>}
       {fit && file.size ? (
         <details className="mt-2 text-[11px] text-sibyl-secondary">
