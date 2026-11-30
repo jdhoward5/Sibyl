@@ -342,11 +342,12 @@ function parseCompaction(value: unknown, path: string): CompactionInfo {
   const v = object(value, path)
   keys(
     v,
-    ['summary', 'throughMessageId', 'foldedCount', 'originalTokens', 'summaryTokens', 'compactedAt'],
+    ['summary', 'summaryOnly', 'throughMessageId', 'foldedCount', 'originalTokens', 'summaryTokens', 'compactedAt'],
     path
   )
   return {
     summary: string(v.summary, `${path}.summary`, IPC_LIMITS.message),
+    summaryOnly: optional(v.summaryOnly, (x) => bool(x, `${path}.summaryOnly`)),
     throughMessageId: parseCanonicalId(v.throughMessageId, `${path}.throughMessageId`),
     foldedCount: finite(v.foldedCount, `${path}.foldedCount`, 0, IPC_LIMITS.conversationMessages, true),
     originalTokens: finite(v.originalTokens, `${path}.originalTokens`, 0, 100_000_000, true),

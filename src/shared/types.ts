@@ -192,6 +192,8 @@ export interface GenerationStats {
 export interface CompactionInfo {
   /** Summary that stands in for every folded message. */
   summary: string
+  /** Use a single paragraph for folded history and collapse its messages in the transcript. */
+  summaryOnly?: boolean
   /** All messages up to and including this id are folded into `summary`. */
   throughMessageId: string
   /** Total number of messages folded so far (cumulative across passes). */
@@ -679,6 +681,8 @@ export interface ContextUsage {
   level: ContextLevel
   /** True when usedTokens + responseReserveTokens exceeds contextSize. */
   willOverflow: boolean
+  /** A scene can still use its post-compaction reply budget. */
+  sceneRunwayActive?: boolean
   /** True when measured from the live KV cache; false when estimated by tokenizing. */
   exact: boolean
 }

@@ -8,6 +8,7 @@
 
 import type {
   ChatMessage,
+  CompactionInfo,
   Conversation,
   Persona,
   RoleplayState,
@@ -118,7 +119,7 @@ function buildSystem(
   roleplayState: RoleplayState | undefined,
   knowledgeMode: Conversation['knowledgeMode'],
   directions: SceneDirection[] | undefined,
-  compactionSummary: string | undefined
+  compaction: Pick<CompactionInfo, 'summary' | 'summaryOnly'> | undefined
 ): string {
   const lines: string[] = []
   const brief = speaker.brief?.trim()
@@ -163,9 +164,8 @@ function buildSystem(
   const publicRelationships = publicRelationshipPrompt(cast)
   if (publicRelationships) lines.push('', 'Public relationships:', publicRelationships)
   const continuity = roleplayStatePrompt(
-    { roleplayState, knowledgeMode },
-    speaker.id,
-    roleplayState?.recap?.trim() !== compactionSummary?.trim()
+    { roleplayState, knowledgeMode, compaction },
+    speaker.id
   )
   if (continuity) lines.push('', 'Known continuity:', continuity)
   const activeDirections = activeDirectionsForSpeaker(directions, speaker.id)
@@ -195,7 +195,7 @@ export function buildBeatPrompt(params: {
   roleplayState?: RoleplayState
   knowledgeMode?: Conversation['knowledgeMode']
   directions?: SceneDirection[]
-  compactionSummary?: string
+  compaction?: Pick<CompactionInfo, 'summary' | 'summaryOnly'>
 }): BeatPrompt {
   const {
     messages,
@@ -207,7 +207,7 @@ export function buildBeatPrompt(params: {
     roleplayState,
     knowledgeMode = 'scoped',
     directions,
-    compactionSummary
+    compaction
   } = params
   const userName = userDisplayName(userCharacter)
 
@@ -245,7 +245,13 @@ export function buildBeatPrompt(params: {
     prompt = last.text
     history = items.slice(0, -1)
   } else {
-    prompt = items.length ? `(Continue the scene as ${speaker.name}.)` : `(You are ${speaker.name}. Open the scene.)`
+    if (items.length) {
+      prompt = `(Continue the scene as ${speaker.name}.)`
+    } else if (compaction?.summary.trim()) {
+      prompt = `(Pick up where the earlier conversation summary ends. Write ${speaker.name}'s next beat.)`
+    } else {
+      prompt = `(You are ${speaker.name}. Open the scene.)`
+    }
     history = items
   }
 
@@ -279,7 +285,7 @@ export function buildBeatPrompt(params: {
       roleplayState,
       knowledgeMode,
       directions,
-      compactionSummary
+      compaction
     ),
     history,
     prompt,

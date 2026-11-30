@@ -64,6 +64,8 @@ export const IPC = {
   chatAbort: 'chat:abort',
   chatEvent: 'chat:event', // main → renderer streaming event
   chatCompact: 'chat:compact', // summarize older turns to reclaim context
+  chatSummarize: 'chat:summarize', // replace the full transcript in context with a paragraph
+  chatSummarizeAbort: 'chat:summarizeAbort',
   chatInvalidate: 'chat:invalidate', // drop the warm session after history edits
 
   // Context window
@@ -225,6 +227,8 @@ export interface SibylBridge {
     abort(req: ChatAbortRequest): Promise<Result<{ aborted: boolean }>>
     /** Summarize older turns of a conversation into a compaction record. */
     compact(conversationId: string): Promise<Result<CompactionResult>>
+    summarize(conversationId: string): Promise<Result<CompactionResult>>
+    abortSummarize(conversationId: string): Promise<Result<{ aborted: boolean }>>
     /**
      * Drop the engine's warm session for this conversation so the next send
      * rebuilds history from persisted state. Call after editing/deleting/

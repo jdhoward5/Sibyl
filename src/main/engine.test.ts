@@ -369,6 +369,7 @@ describe('InferenceEngine lifecycle', () => {
     fakes.settings.load.gpuLayers = -1
     fakes.settings.load.systemPrompt = 'test'
     fakes.settings.generation.maxTokens = 256
+    fakes.settings.context.compactThreshold = 0.85
     fakes.settings.context.keepRecentMessages = 12
     fakes.settings.context.keepRecentFraction = 0.35
     fakes.settings.context.compactTargetFraction = 0.5
@@ -712,6 +713,149 @@ describe('InferenceEngine lifecycle', () => {
 
     expect(result.compaction.throughMessageId).toBe('message-3')
     expect(result.compaction.foldedCount).toBe(3)
+  })
+
+  it('summarizes the complete public transcript in bounded chunks and resumes from the paragraph', async () => {
+    fakes.llama.loadModel.mockResolvedValueOnce(nativeModel().value)
+    fakes.settings.personas = ['ada', 'bo'].map((id) => ({
+      id, name: id, role: 'Keeper', brief: 'Keep watch.',
+      avatar: { monogram: id, gradient: ['#000000', '#111111'] }, voiceTags: []
+    }))
+    const scene: Conversation = {
+      ...conversation,
+      cast: ['ada', 'bo'],
+      knowledgeMode: 'public-only',
+      messages: [
+        { id: 'first', role: 'user', content: 'The lighthouse went dark.', createdAt: '' },
+        {
+          id: 'second', role: 'assistant', speakerId: 'ada', content: 'A private thought.',
+          createdAt: '',
+          segments: [
+            { id: 'public', kind: 'action', content: `The crew waited. ${'x'.repeat(18000)} The lamps returned.`, visibility: { kind: 'public' } },
+            { id: 'private', kind: 'thought', content: 'A private thought.', visibility: { kind: 'private', characterIds: ['ada'] } }
+          ]
+        },
+        { id: 'third', role: 'user', director: true, content: 'Hidden director guidance.', createdAt: '' },
+        { id: 'last', role: 'assistant', speakerId: 'bo', content: 'Bo climbed the tower.', createdAt: '' }
+      ],
+      compaction: {
+        summary: 'An old, incomplete recap.', throughMessageId: 'first', foldedCount: 1,
+        originalTokens: 12, summaryTokens: 6, compactedAt: ''
+      },
+      roleplayState: {
+        schemaVersion: 1,
+        beatsSinceMaintenance: 2,
+        facts: [{
+          id: 'fact', category: 'plot', text: 'An automatically extracted fact.', visibility: { kind: 'public' },
+          provenanceMessageIds: ['first'], pinned: false, userAuthored: false, updatedAt: ''
+        }]
+      }
+    }
+    const engine = new InferenceEngine()
+    await engine.load('model-a')
+    const session = fakes.sessions.at(-1)!
+    session.prompt.mockResolvedValue('The lighthouse went dark.\n\nBo climbed the tower.')
+
+    const { compaction } = await engine.compact(scene, 'full')
+    expect(compaction).toMatchObject({
+      summary: 'The lighthouse went dark. Bo climbed the tower.',
+      summaryOnly: true, throughMessageId: 'last', foldedCount: 4
+    })
+    expect(session.prompt.mock.calls.length).toBeGreaterThan(2)
+    const prompts = session.prompt.mock.calls.map(([prompt]) => String(prompt)).join('\n')
+    expect(prompts).toContain('You: The lighthouse went dark.')
+    expect(prompts).toContain('The lamps returned.')
+    expect(prompts).toContain('bo: Bo climbed the tower.')
+    expect(prompts).not.toMatch(/A private thought|Hidden director guidance|An old, incomplete recap/)
+    expect((prompts.match(/x{2,}/g) ?? []).join('')).toBe('x'.repeat(18000))
+    expect(session.prompt.mock.lastCall?.[0]).toContain('Combine these chronological section recaps')
+    for (const [prompt, options] of session.prompt.mock.calls) {
+      expect(Math.ceil(String(prompt).length / 4) + options.maxTokens).toBeLessThan(2048)
+    }
+
+    await engine.generateBeat({ ...scene, compaction }, 'ada', 'next', undefined)
+    expect(session.setChatHistory).toHaveBeenLastCalledWith([
+      { type: 'system', text: expect.stringContaining(compaction.summary) }
+    ])
+    const system = session.setChatHistory.mock.lastCall?.[0][0].text
+    expect(system).not.toContain('An automatically extracted fact.')
+    expect(system).not.toContain('The lamps returned.')
+    expect(session.prompt).toHaveBeenLastCalledWith(
+      "(Pick up where the earlier conversation summary ends. Write ada's next beat.)",
+      expect.anything()
+    )
+  })
+
+  it.each([0.85, 0.5])('fits three scene beats after compaction at threshold %s', async (threshold) => {
+    fakes.settings.load.contextSize = 4096
+    fakes.settings.generation.maxTokens = 2048
+    fakes.settings.context.compactThreshold = threshold
+    fakes.settings.personas = ['ada', 'bo'].map((id) => ({
+      id,
+      name: id,
+      role: 'Character',
+      brief: 'x'.repeat(2200),
+      avatar: { monogram: id, gradient: ['#000000', '#111111'] },
+      voiceTags: []
+    }))
+    fakes.llama.loadModel.mockResolvedValueOnce(nativeModel().value)
+    const engine = new InferenceEngine()
+    await engine.load('model-a')
+    const session = fakes.sessions.at(-1)!
+    const stats = { promptTokens: 10, completionTokens: 1500, tokensPerSecond: 1, durationMs: 1 }
+    const scene: Conversation = {
+      ...conversation,
+      cast: ['ada', 'bo'],
+      messages: ['ada', 'bo'].map((speakerId) => ({
+        id: `initial-${speakerId}`, role: 'assistant', speakerId,
+        content: 'x'.repeat(5600), createdAt: '', stats
+      })),
+      roleplayState: { schemaVersion: 1, facts: [], beatsSinceMaintenance: 0 }
+    }
+    const projection = { conversationId: scene.id, nextSpeakerId: 'ada' }
+    expect(await engine.computeProjectedUsage(scene, projection)).toMatchObject({
+      willOverflow: true, responseReserveTokens: 2048, sceneRunwayActive: false
+    })
+
+    session.prompt.mockResolvedValueOnce(JSON.stringify({ recap: 'x'.repeat(400), facts: [] }))
+    const { compaction } = await engine.compact(scene)
+    expect(compaction.foldedCount).toBe(1)
+    const roleplayState = { ...scene.roleplayState!, recap: compaction.summary }
+    const compacted = { ...scene, compaction, roleplayState }
+    const events: GenerationEvent[] = []
+    engine.on('event', (event: GenerationEvent) => events.push(event))
+
+    for (const speakerId of ['ada', 'bo', 'ada']) {
+      const usage = await engine.computeProjectedUsage(compacted, {
+        ...projection, nextSpeakerId: speakerId
+      })
+      expect(usage.usedTokens + 2048).toBeGreaterThan(usage.contextSize)
+      expect(usage).toMatchObject({ willOverflow: false, sceneRunwayActive: true })
+
+      const messageId = `beat-${roleplayState.beatsSinceMaintenance}`
+      const reply = 'x'.repeat(usage.responseReserveTokens * 4)
+      session.prompt.mockResolvedValueOnce(reply)
+      await engine.generateBeat(compacted, speakerId, messageId, undefined)
+      expect(session.prompt).toHaveBeenLastCalledWith(
+        expect.any(String),
+        expect.objectContaining({ maxTokens: usage.responseReserveTokens })
+      )
+      expect(events.at(-1)).toMatchObject({ messageId, type: 'done' })
+
+      compacted.messages.push({
+        id: messageId, role: 'assistant', speakerId, content: reply, createdAt: '',
+        stats: { ...stats, completionTokens: usage.responseReserveTokens }
+      })
+      roleplayState.beatsSinceMaintenance++
+    }
+
+    expect(await engine.computeProjectedUsage(compacted, projection)).toMatchObject({
+      sceneRunwayActive: false
+    })
+    expect(await engine.computeProjectedUsage(
+      { ...compacted, roleplayState: { ...roleplayState, beatsSinceMaintenance: 1 } },
+      { ...projection, prospectiveInput: { content: 'y'.repeat(8000) } }
+    )).toMatchObject({ willOverflow: true, sceneRunwayActive: false })
   })
 
   it('uses the selected scene speaker ceiling and otherwise the largest adaptive cast reserve', async () => {

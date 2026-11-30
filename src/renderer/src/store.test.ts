@@ -3,6 +3,7 @@ import {
   DEFAULT_ACCESSIBILITY_SETTINGS,
   DEFAULT_CONTEXT_SETTINGS,
   DEFAULT_GENERATION_OPTIONS,
+  type CompactionResult,
   type Conversation,
   type HFModelDetail,
   type HFModelSummary,
@@ -356,6 +357,73 @@ describe('narration retry', () => {
     expect(getState().scenePlay?.status).toBe('narration-error')
     expect(getState().turnOperation.phase).toBe('failed')
   })
+})
+
+it('discards a full summary if the user cancels before it is saved', async () => {
+  const scene = sceneWithDirections()
+  const pending = deferred<Result<CompactionResult>>()
+  const summarize = vi.fn(() => pending.promise)
+  const abortSummarize = vi.fn(async () => ({ ok: true, data: { aborted: true } }))
+  Object.assign(window, { sibyl: { ...bridge, chat: { ...bridge.chat, summarize, abortSummarize } } })
+  getState().conversations = [scene]
+
+  const summarizing = actions.compact(undefined, { full: true })
+  expect(summarize).toHaveBeenCalledWith(scene.id)
+  actions.cancelFullSummary()
+  expect(abortSummarize).toHaveBeenCalledWith(scene.id)
+  pending.resolve({
+    ok: true,
+    data: { compaction: {
+      summary: 'A summary arrived after cancellation.', summaryOnly: true,
+      throughMessageId: 'beat-1', foldedCount: 4, originalTokens: 100, summaryTokens: 10,
+      compactedAt: stamp
+    } }
+  })
+
+  expect(await summarizing).toBe(false)
+  expect(bridge.conversations.save).not.toHaveBeenCalled()
+  expect(getState().conversations[0]).toBe(scene)
+  expect(getState().turnOperation.phase).toBe('complete')
+})
+
+it.each([false, true])('checks the director-selected speaker before auto-compacting (overflow: %s)', async (willOverflow) => {
+  const scene = sceneWithDirections()
+  scene.director = {
+    enabled: true,
+    useModel: false,
+    pacing: 'balanced',
+    initiative: 'balanced',
+    interruption: 'natural-pauses',
+    inspectIntent: false
+  }
+  const projectedUsage = vi.fn(async () => ({
+    ok: true,
+    data: {
+      conversationId: scene.id,
+      usedTokens: 3687,
+      contextSize: 4096,
+      responseReserveTokens: willOverflow ? 512 : 128,
+      fraction: 0.9,
+      willOverflow,
+      sceneRunwayActive: !willOverflow,
+      level: 'critical',
+      exact: false
+    }
+  }))
+  const compact = vi.fn(async () => ({ ok: false, error: 'No foldable history.' }))
+  const advance = vi.fn(async () => ({ ok: true }))
+  Object.assign(window, {
+    sibyl: { ...bridge, chat: { ...bridge.chat, compact, advance }, context: { projectedUsage } }
+  })
+  Object.assign(getState(), {
+    conversations: [scene],
+    engine: { ...getState().engine, modelId: 'model-a' }
+  })
+
+  expect(await actions.advanceScene()).toBe(true)
+  expect(projectedUsage).toHaveBeenCalledWith({ conversationId: scene.id, nextSpeakerId: 'character-c' })
+  expect(compact).toHaveBeenCalledTimes(willOverflow ? 1 : 0)
+  expect(advance).toHaveBeenCalledWith(expect.objectContaining({ speakerId: 'character-c' }))
 })
 
 describe('model discovery request ordering', () => {

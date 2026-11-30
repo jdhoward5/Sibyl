@@ -53,7 +53,7 @@ function OverflowBanner() {
       </span>
       <button
         onClick={() => void actions.compact()}
-        disabled={compacting || busy}
+        disabled={Boolean(compacting) || busy}
         className="btn-surface shrink-0 px-2.5 py-1 text-[12px] disabled:opacity-40"
       >
         <CompressIcon size={13} /> {compacting ? 'Compacting…' : 'Compact now'}
@@ -65,12 +65,22 @@ function OverflowBanner() {
 /** Status strip shown above the composer while a compaction pass is running. */
 function CompactionStatus() {
   const compacting = useStore((s) => s.compacting)
+  const stopping = useStore((s) => s.turnOperation.phase === 'stopping')
   if (!compacting) return null
   return (
     <div className="shrink-0 px-4">
       <div className="mx-auto flex max-w-3xl items-center gap-2.5 rounded-lg border border-sibyl-border bg-sibyl-surface px-3 py-2 text-[12px] text-sibyl-secondary">
         <CompressIcon size={13} className="shrink-0 text-sibyl-accent" />
-        <span className="flex-1">Summarizing earlier messages to free up context…</span>
+        <span className="flex-1" role="status">
+          {stopping ? 'Cancelling summary…' : compacting === 'full'
+            ? 'Summarizing the conversation…'
+            : 'Summarizing earlier messages to free up context…'}
+        </span>
+        {compacting === 'full' && (
+          <button className="btn-ghost px-2 py-1" disabled={stopping} onClick={actions.cancelFullSummary}>
+            Cancel
+          </button>
+        )}
         <span className="flex items-center gap-1" aria-hidden>
           <span className="h-1.5 w-1.5 animate-pulse-glow rounded-full bg-sibyl-accent" />
           <span className="h-1.5 w-1.5 animate-pulse-glow rounded-full bg-sibyl-accent [animation-delay:0.2s]" />
@@ -126,6 +136,11 @@ function HeaderMenu({
   const compacting = useStore((s) => s.compacting)
   const busy = useStore((s) => rendererTurnIsBusy(s.turnOperation))
   const canCompact = useStore((s) => Boolean(s.engine.modelId) && (s.contextUsage?.contextSize ?? 0) > 0)
+  const hasMessages = useStore((s) =>
+    s.conversations.find((c) => c.id === s.activeConversationId)?.messages.some(
+      (m) => m.role !== 'system' && !m.director && (m.content.trim() || m.segments?.length)
+    )
+  )
 
   useEffect(() => {
     const onClick = (e: MouseEvent): void => {
@@ -159,7 +174,7 @@ function HeaderMenu({
           {canCompact && (
             <button
               className={item}
-              disabled={compacting || busy}
+              disabled={Boolean(compacting) || busy}
               onClick={() => {
                 setOpen(false)
                 void actions.compact()
@@ -167,6 +182,19 @@ function HeaderMenu({
             >
               <CompressIcon size={15} className="text-sibyl-muted" />
               {compacting ? 'Compacting…' : 'Compact context'}
+            </button>
+          )}
+          {canCompact && hasMessages && (
+            <button
+              className={item}
+              disabled={Boolean(compacting) || busy}
+              onClick={() => {
+                setOpen(false)
+                void actions.compact(undefined, { full: true })
+              }}
+            >
+              <CompressIcon size={15} className="text-sibyl-muted" />
+              Summarize and resume
             </button>
           )}
           <button
@@ -497,6 +525,7 @@ export function ChatView() {
   const [findOpen, setFindOpen] = useState(false)
   const [findQuery, setFindQuery] = useState('')
   const [findIdx, setFindIdx] = useState(0)
+  const [expandedSummary, setExpandedSummary] = useState<string | null>(null)
   const messages = conversation?.messages ?? []
   const lastLen = messages[messages.length - 1]?.content.length ?? 0
 
@@ -535,6 +564,30 @@ export function ChatView() {
   const matchIds = fq ? visible.filter((m) => m.content.toLowerCase().includes(fq)).map((m) => m.id) : []
   const safeIdx = matchIds.length ? Math.min(findIdx, matchIds.length - 1) : 0
   const currentMatchId = matchIds[safeIdx] ?? null
+  const fullSummary = foldedThroughIdx >= 0 && conversation?.compaction?.summaryOnly
+    ? conversation.compaction
+    : null
+  const summaryKey = conversation && fullSummary ? `${conversation.id}:${fullSummary.compactedAt}` : null
+  const findingEarlierMessage = Boolean(findOpen && currentMatchId &&
+    visible.slice(0, foldedThroughIdx + 1).some((message) => message.id === currentMatchId))
+  const showEarlierMessages = !fullSummary || expandedSummary === summaryKey || findingEarlierMessage
+  const firstVisibleIdx = showEarlierMessages ? 0 : foldedThroughIdx + 1
+  const summaryCard = fullSummary && (
+    <section aria-label="Conversation summary" className="rounded-lg border border-sibyl-border bg-sibyl-surface px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-[13px] font-semibold text-sibyl-text">Conversation summary</h2>
+        <button
+          className="btn-ghost px-2 py-1 text-xs"
+          aria-expanded={showEarlierMessages}
+          disabled={findingEarlierMessage}
+          onClick={() => setExpandedSummary(showEarlierMessages ? null : summaryKey)}
+        >
+          {showEarlierMessages ? 'Hide earlier messages' : `Show earlier messages (${fullSummary.foldedCount})`}
+        </button>
+      </div>
+      <p className="mt-2 break-words text-[14px] leading-relaxed text-sibyl-secondary">{fullSummary.summary}</p>
+    </section>
+  )
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -649,7 +702,9 @@ export function ChatView() {
                   {scene
                     ? conversation!.scenePremise && <SceneDivider caption={conversation!.scenePremise} />
                     : persona && persona.role && <SceneDivider caption={persona.role} />}
-                  {visible.map((m, i) => {
+                  {summaryCard}
+                  {visible.slice(firstVisibleIdx).map((m, index) => {
+                    const i = firstVisibleIdx + index
                     // In a scene each beat attributes its own speaker; otherwise the
                     // single persona (or "Sibyl") labels every assistant turn.
                     const beatPersona = scene && m.speakerId ? (personaById.get(m.speakerId) ?? null) : null
@@ -666,7 +721,7 @@ export function ChatView() {
                             avatar={scene ? beatPersona?.avatar : undefined}
                           />
                         </div>
-                        {i === foldedThroughIdx && <CompactionDivider conversation={conversation!} />}
+                        {i === foldedThroughIdx && !fullSummary && <CompactionDivider conversation={conversation!} />}
                       </div>
                     )
                   })}

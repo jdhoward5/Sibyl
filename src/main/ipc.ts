@@ -439,6 +439,22 @@ export function registerIpc(policy: RendererUrlPolicy): void {
     if (!conversation) throw new Error(`Conversation not found: ${conversationId}`)
     return engine.compact(conversation)
   })
+  handle(
+    IPC.chatSummarize,
+    policy,
+    (args) => parseArgs<[string]>(args, (value) => parseCanonicalId(value, 'conversationId')),
+    async (_e, conversationId) => {
+      const conversation = await getConversation(conversationId)
+      if (!conversation) throw new Error('Conversation not found.')
+      return engine.compact(conversation, 'full')
+    }
+  )
+  handle(
+    IPC.chatSummarizeAbort,
+    policy,
+    (args) => parseArgs<[string]>(args, (value) => parseCanonicalId(value, 'conversationId')),
+    async (_e, conversationId) => ({ aborted: engine.abortCompaction(conversationId) })
+  )
   handle(IPC.chatInvalidate, policy, (args) => parseArgs<[string]>(args, (v) => parseCanonicalId(v, 'conversationId')), async (_e, conversationId) => {
     engine.invalidateSession(conversationId)
   })

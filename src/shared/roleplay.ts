@@ -1,5 +1,6 @@
 import type {
   ChatMessage,
+  CompactionInfo,
   Conversation,
   KnowledgeVisibility,
   Persona,
@@ -340,20 +341,27 @@ export function publicRelationshipPrompt(cast: Persona[]): string {
 }
 
 export function roleplayStatePrompt(
-  conversation: Pick<Conversation, 'roleplayState' | 'knowledgeMode'>,
-  speakerId: string,
-  includeRecap = true
+  conversation: Pick<Conversation, 'roleplayState' | 'knowledgeMode'> & {
+    compaction?: Pick<CompactionInfo, 'summary' | 'summaryOnly'>
+  },
+  speakerId: string
 ): string {
   const state = conversation.roleplayState
   if (!state) return ''
+  const compaction = conversation.compaction
   const lines: string[] = []
   let budget = ROLEPLAY_STATE_PROMPT_BUDGET_CHARS
+  const includeRecap = !compaction?.summaryOnly && state.recap?.trim() !== compaction?.summary.trim()
   const recap = includeRecap ? clip(state.recap, budget) : ''
   if (recap) {
     lines.push(`Continuity recap: ${recap}`)
     budget -= recap.length + 20
   }
   for (const fact of state.facts) {
+    // Keep explicit notes and scoped character knowledge alongside the recap.
+    if (compaction?.summaryOnly && fact.visibility.kind === 'public' && !fact.pinned && !fact.userAuthored) {
+      continue
+    }
     if (!visibilityAllows(fact.visibility, speakerId, conversation.knowledgeMode)) continue
     const prefix = `- [${fact.category}] `
     const text = clip(fact.text, budget - prefix.length)

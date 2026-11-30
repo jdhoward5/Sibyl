@@ -53,6 +53,8 @@ const bridge: SibylBridge = {
     abortDirector: (conversationId) => ipcRenderer.invoke(IPC.chatDirectAbort, conversationId),
     abort: (req) => ipcRenderer.invoke(IPC.chatAbort, req),
     compact: (conversationId) => ipcRenderer.invoke(IPC.chatCompact, conversationId),
+    summarize: (conversationId) => ipcRenderer.invoke(IPC.chatSummarize, conversationId),
+    abortSummarize: (conversationId) => ipcRenderer.invoke(IPC.chatSummarizeAbort, conversationId),
     invalidateSession: (conversationId) => ipcRenderer.invoke(IPC.chatInvalidate, conversationId),
     onEvent: (cb) => subscribe(IPC.chatEvent, cb)
   },

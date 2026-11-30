@@ -123,8 +123,8 @@ export interface AppState {
   discover: DiscoverState
   /** Live context-window fill for the active conversation, when a model is loaded. */
   contextUsage: ContextUsage | null
-  /** True while a compaction pass is running. */
-  compacting: boolean
+  /** Presentation of the active compaction pass. */
+  compacting: false | 'context' | 'full'
   /** Renderer-owned authority for every chat/scene/compaction operation. */
   turnOperation: RendererTurnState
   /** Live counters for the in-flight assistant turn (drives the streaming tok/s). */
@@ -542,7 +542,16 @@ export function canSpeak(s: AppState, messageId: string): boolean {
  */
 function survivingCompaction(conv: Conversation, messages: ChatMessage[]): Conversation['compaction'] {
   const c = conv.compaction
-  return c && messages.some((m) => m.id === c.throughMessageId) ? c : undefined
+  if (!c) return undefined
+  const boundary = messages.findIndex((message) => message.id === c.throughMessageId)
+  if (boundary < 0) return undefined
+  if (c.summaryOnly) {
+    const originalBoundary = conv.messages.findIndex((message) => message.id === c.throughMessageId)
+    if (boundary !== originalBoundary || messages.slice(0, boundary + 1).some((message, index) =>
+      message.id !== conv.messages[index].id || message.content !== conv.messages[index].content
+    )) return undefined
+  }
+  return c
 }
 
 function survivingRoleplay(
@@ -1213,7 +1222,7 @@ export const actions = {
    */
   async compact(
     conversationId?: string,
-    opts?: { silent?: boolean; operationId?: string }
+    opts?: { silent?: boolean; operationId?: string; full?: boolean }
   ): Promise<boolean> {
     const id = conversationId ?? state.activeConversationId
     if (!id) return false
@@ -1230,15 +1239,25 @@ export const actions = {
       operationId = claimTurn('compact', id) ?? undefined
       if (!operationId) return false
     }
+    const source = state.conversations.find((conversation) => conversation.id === id)
+    if (opts?.full && state.scenePlay?.convId === id && state.scenePlay.status === 'running') {
+      clearSceneTimer()
+      setState({ scenePlay: pauseSceneRun(state.scenePlay) })
+    }
     transitionTurn(operationId, { phase: 'compacting' })
-    setState({ compacting: true })
+    setState({ compacting: opts?.full ? 'full' : 'context' })
     let res
     try {
-      res = await window.sibyl.chat.compact(id)
+      res = opts?.full ? await window.sibyl.chat.summarize(id) : await window.sibyl.chat.compact(id)
     } catch {
       res = { ok: false, error: 'Compaction became unavailable.' }
     }
     setState({ compacting: false })
+    if (opts?.full && state.turnOperation.operationId === operationId &&
+      state.turnOperation.phase === 'stopping') {
+      transitionTurn(operationId, { phase: 'complete' })
+      return false
+    }
     if (!res.ok || !res.data) {
       // Auto-compaction is best-effort (e.g. nothing foldable yet) — stay quiet.
       if (!opts?.silent) toast(res.error ?? 'Compaction failed', 'error')
@@ -1249,6 +1268,12 @@ export const actions = {
     const info = res.data.compaction
     const extractedFacts = res.data.roleplayFacts ?? []
     const previous = state.conversations.find((c) => c.id === id)
+    if (opts?.full && (!previous || previous.messages !== source?.messages)) {
+      const error = 'The transcript changed while it was being summarized.'
+      failTurn(operationId, error)
+      toast(error, 'error')
+      return false
+    }
     let updated: Conversation | null = null
     updateConversation(id, (c) => {
       updated = {
@@ -1277,8 +1302,23 @@ export const actions = {
     }
     await actions.refreshContextUsage()
     transitionTurn(operationId, { phase: standalone ? 'complete' : 'preparing' })
-    if (!opts?.silent) toast(`Summarized ${info.foldedCount} earlier messages`, 'success')
+    if (!opts?.silent) {
+      toast(opts?.full ? 'Conversation summarized. You can resume.' : `Summarized ${info.foldedCount} earlier messages`, 'success')
+    }
     return true
+  },
+
+  cancelFullSummary(): void {
+    const { operationId, conversationId, phase } = state.turnOperation
+    if (state.compacting !== 'full' || phase !== 'compacting' || !operationId || !conversationId) return
+    transitionTurn(operationId, { phase: 'stopping' })
+    void safeIpc(() => window.sibyl.chat.abortSummarize(conversationId), 'The summary could not be stopped.')
+      .then((result) => {
+        if (!result.ok && state.turnOperation.operationId === operationId && state.compacting === 'full') {
+          transitionTurn(operationId, { phase: 'compacting' })
+          toast(result.error ?? 'The summary could not be stopped.', 'error')
+        }
+      })
   },
 
   // --- chat ---------------------------------------------------------------
@@ -1422,78 +1462,6 @@ export const actions = {
     let sid: string = initialSpeakerId
 
     try {
-      // Auto-compaction: summarize older beats before the window overflows so the
-      // scene can run long without truncating the next reply.
-      const ctx = await actions.projectedContextUsage({
-        conversationId,
-        nextSpeakerId: !speakerId && conv.director?.enabled ? undefined : sid
-      })
-      // Projection is asynchronous. If the user switched threads while it was
-      // running, do not commit a beat to the conversation they left.
-      if (state.activeConversationId !== conversationId) {
-        const error = 'The conversation changed before the response could start.'
-        failTurn(operationId, error)
-        toast(error, 'error')
-        return false
-      }
-      if (sceneRunStoppedOperation(conversationId, operationId)) {
-        transitionTurn(operationId, { phase: 'complete' })
-        return false
-      }
-      const cset = state.settings?.context
-      const maintenanceDue = Boolean(
-        conv.roleplayState &&
-          conv.roleplayState.beatsSinceMaintenance >= 8 &&
-          conv.messages.length > (cset?.keepRecentMessages ?? 6) + 1
-      )
-      if (
-        cset?.autoCompact &&
-        (maintenanceDue ||
-          (ctx &&
-            state.activeConversationId === conversationId &&
-            ctx.conversationId === conversationId &&
-            ctx.contextSize > 0 &&
-            (ctx.willOverflow || ctx.fraction >= cset.compactThreshold)))
-      ) {
-        const did = await actions.compact(conversationId, {
-          silent: true,
-          operationId
-        })
-        if (state.turnOperation.operationId === operationId && state.turnOperation.phase === 'failed') {
-          if (state.scenePlay) actions.stopScenePlay('resource-unavailable')
-          return false
-        }
-        if (did) {
-          conv = state.conversations.find((c) => c.id === conversationId) ?? conv
-          if (
-            state.scenePlay?.convId === conversationId &&
-            state.scenePlay.status === 'running' &&
-            maintenanceDue
-          ) {
-            // Continuity maintenance changes the scene's durable memory and is
-            // still worth reviewing. Routine context reclamation is mechanical:
-            // keep the bounded run alive and generate this beat immediately.
-            actions.stopScenePlay('memory-maintenance')
-            transitionTurn(operationId, { phase: 'complete' })
-            toast(
-              'Continuity memory was refreshed. Review it, then continue the scene.',
-              'info'
-            )
-            return false
-          }
-        }
-      }
-      if (sceneRunStoppedOperation(conversationId, operationId)) {
-        transitionTurn(operationId, { phase: 'complete' })
-        return false
-      }
-      if (state.activeConversationId !== conversationId) {
-        const error = 'The conversation changed before the response could start.'
-        failTurn(operationId, error)
-        toast(error, 'error')
-        return false
-      }
-
       if (!speakerId && conv.director?.enabled) {
         const directorConfig = conv.director
         const cast = sceneCast(conv, personas)
@@ -1576,6 +1544,74 @@ export const actions = {
           transitionTurn(operationId, { phase: 'complete' })
           return false
         }
+      }
+
+      // Check the selected speaker's prompt before committing the beat.
+      const ctx = await actions.projectedContextUsage({ conversationId, nextSpeakerId: sid })
+      // Projection is asynchronous. If the user switched threads while it was
+      // running, do not commit a beat to the conversation they left.
+      if (state.activeConversationId !== conversationId) {
+        const error = 'The conversation changed before the response could start.'
+        failTurn(operationId, error)
+        toast(error, 'error')
+        return false
+      }
+      if (sceneRunStoppedOperation(conversationId, operationId)) {
+        transitionTurn(operationId, { phase: 'complete' })
+        return false
+      }
+      const cset = state.settings?.context
+      const maintenanceDue = Boolean(
+        conv.roleplayState &&
+          conv.roleplayState.beatsSinceMaintenance >= 8 &&
+          conv.messages.length > (cset?.keepRecentMessages ?? 6) + 1
+      )
+      if (
+        cset?.autoCompact &&
+        (maintenanceDue ||
+          (ctx &&
+            state.activeConversationId === conversationId &&
+            ctx.conversationId === conversationId &&
+            ctx.contextSize > 0 &&
+            (ctx.willOverflow || (!ctx.sceneRunwayActive && ctx.fraction >= cset.compactThreshold))))
+      ) {
+        const did = await actions.compact(conversationId, {
+          silent: true,
+          operationId
+        })
+        if (state.turnOperation.operationId === operationId && state.turnOperation.phase === 'failed') {
+          if (state.scenePlay) actions.stopScenePlay('resource-unavailable')
+          return false
+        }
+        if (did) {
+          conv = state.conversations.find((c) => c.id === conversationId) ?? conv
+          if (
+            state.scenePlay?.convId === conversationId &&
+            state.scenePlay.status === 'running' &&
+            maintenanceDue
+          ) {
+            // Continuity maintenance changes the scene's durable memory and is
+            // still worth reviewing. Routine context reclamation is mechanical:
+            // keep the bounded run alive and generate this beat immediately.
+            actions.stopScenePlay('memory-maintenance')
+            transitionTurn(operationId, { phase: 'complete' })
+            toast(
+              'Continuity memory was refreshed. Review it, then continue the scene.',
+              'info'
+            )
+            return false
+          }
+        }
+      }
+      if (sceneRunStoppedOperation(conversationId, operationId)) {
+        transitionTurn(operationId, { phase: 'complete' })
+        return false
+      }
+      if (state.activeConversationId !== conversationId) {
+        const error = 'The conversation changed before the response could start.'
+        failTurn(operationId, error)
+        toast(error, 'error')
+        return false
       }
 
       const persona = sceneCast(conv, personas).find((item) => item.id === sid)
