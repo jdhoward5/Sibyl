@@ -74,6 +74,55 @@ html.reduce-motion *::after {
   }
 }
 
+/* Match the active cast member to the same speaker's live attribution. */
+.turn-marker {
+  position: relative;
+}
+
+.turn-marker[data-active-turn]::before {
+  content: '';
+  position: absolute;
+  inset-block-start: calc(50% - 7px);
+  inset-inline-start: -10px;
+  width: 2px;
+  height: 14px;
+  border-radius: 9999px;
+  background: rgb(var(--sibyl-accent));
+  pointer-events: none;
+}
+
+.cast-chip[data-active-turn]::before {
+  inset-inline-start: -2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not(.reduce-motion) {
+    --motion-arrival: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  html:not(.reduce-motion) .turn-marker[data-active-turn]::before {
+    animation: turn-marker-enter 240ms var(--motion-arrival);
+  }
+
+  html:not(.reduce-motion) .side-drawer {
+    animation: side-drawer-enter 240ms var(--motion-arrival);
+  }
+
+  html:not(.reduce-motion) .conversation-transcript {
+    scroll-behavior: smooth;
+  }
+}
+
+@keyframes turn-marker-enter {
+  from { transform: scaleY(0.25); }
+  to { transform: scaleY(1); }
+}
+
+@keyframes side-drawer-enter {
+  from { transform: translateX(16px); }
+  to { transform: translateX(0); }
+}
+
 /* Allow text selection in content areas. */
 .selectable,
 .selectable * {
@@ -199,26 +248,17 @@ html.reduce-motion *::after {
   box-shadow: 0 0 0 6px rgb(var(--sibyl-accent) / 0.22);
 }
 
-/* Streaming caret — a solid accent block that hard-blinks at 1s steps. */
-.caret::after {
+/* Keep the streaming caret at the end of the last rendered Markdown block. */
+.prose-streaming > :is(p, blockquote, h1, h2, h3):last-child::after,
+.prose-streaming > :is(ul, ol):last-child > li:last-child::after,
+.prose-streaming > div:last-child > pre > code::after {
   content: '';
   display: inline-block;
-  width: 8px;
-  height: 1.05em;
-  margin-left: 2px;
-  vertical-align: -0.18em;
+  width: 2px;
+  height: 0.85em;
+  margin-inline-start: 3px;
+  vertical-align: -0.05em;
   background: rgb(var(--sibyl-accent));
-  animation: caret-blink 1s steps(1) infinite;
-}
-@keyframes caret-blink {
-  0%,
-  49% {
-    opacity: 1;
-  }
-  50%,
-  100% {
-    opacity: 0;
-  }
 }
 
 /* Markdown content styling (scoped to .prose-sibyl). */

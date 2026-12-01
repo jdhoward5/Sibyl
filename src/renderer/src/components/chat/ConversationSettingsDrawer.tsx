@@ -73,14 +73,14 @@ export function ConversationSettingsDrawer({ conversation, onClose }: Props) {
 
   return (
     <div className="no-drag fixed bottom-0 left-0 right-0 top-10 z-40 flex justify-end">
-      <div aria-hidden className="absolute inset-0 bg-black/50 backdrop-blur-sm animate-fade-in" onClick={close} />
+      <div aria-hidden className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={close} />
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="conversation-settings-title"
         tabIndex={-1}
-        className="relative flex h-full w-full max-w-md animate-fade-in flex-col border-l border-sibyl-border bg-sibyl-surface shadow-2xl"
+        className="side-drawer relative flex h-full w-full max-w-md flex-col border-l border-sibyl-border bg-sibyl-surface shadow-2xl"
       >
         <div className="flex items-center justify-between gap-3 border-b border-sibyl-border/60 p-5">
           <div className="min-w-0">

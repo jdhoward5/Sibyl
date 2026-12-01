@@ -19,6 +19,7 @@ import {
 
 interface Props {
   message: ChatMessage
+  active: boolean
   streaming: boolean
   /** True for the final visible message — gates the Regenerate action. */
   isLast?: boolean
@@ -41,6 +42,7 @@ const ACTION_DANGER = `${ACTION_BASE} hover:text-red-300`
 
 function MessageImpl({
   message,
+  active,
   streaming,
   isLast = false,
   highlighted = false,
@@ -69,7 +71,7 @@ function MessageImpl({
   if (message.director) {
     if (editing) {
       return (
-        <div className="animate-fade-in">
+        <div>
           <textarea
             autoFocus
             aria-label="Edit director note"
@@ -91,7 +93,7 @@ function MessageImpl({
       )
     }
     return (
-      <div className={`group animate-fade-in ${highlighted ? HIGHLIGHT : ''}`}>
+      <div className={`group ${highlighted ? HIGHLIGHT : ''}`}>
         <div className="mx-auto flex max-w-[560px] items-start gap-2 rounded-lg border border-dashed border-sibyl-accent-2/40 bg-sibyl-accent-2/[0.05] px-3.5 py-2 text-center">
           <MegaphoneIcon size={14} className="mt-0.5 shrink-0 text-sibyl-accent-2" />
           <p className="selectable flex-1 whitespace-pre-wrap text-[12.5px] italic leading-relaxed text-sibyl-secondary">
@@ -151,7 +153,7 @@ function MessageImpl({
   if (isUser) {
     if (editing) {
       return (
-        <div className="animate-fade-in border-l-2 border-sibyl-accent-2 pl-4">
+        <div className="border-l-2 border-sibyl-accent-2 pl-4">
           <div className={`${LABEL} mb-1.5 text-sibyl-accent-2`}>You</div>
           <textarea
             autoFocus
@@ -184,7 +186,7 @@ function MessageImpl({
       )
     }
     return (
-      <div className={`group animate-fade-in border-l-2 border-sibyl-accent-2 pl-4 ${highlighted ? HIGHLIGHT : ''}`}>
+      <div className={`group border-l-2 border-sibyl-accent-2 pl-4 ${highlighted ? HIGHLIGHT : ''}`}>
         <div className={`${LABEL} mb-1.5 text-sibyl-accent-2`}>You</div>
         <p className="conversation-line selectable whitespace-pre-wrap text-[15.5px] italic leading-[1.7] text-sibyl-secondary">
           {message.content}
@@ -210,8 +212,8 @@ function MessageImpl({
 
   // --- assistant message — attributed prose --------------------------------
   return (
-    <div className={`group animate-fade-in ${highlighted ? HIGHLIGHT : ''}`}>
-      <div className="mb-2 flex items-center gap-2">
+    <div className={`group ${highlighted ? HIGHLIGHT : ''}`}>
+      <div data-active-turn={active || undefined} className="turn-marker mb-2 flex items-center gap-2">
         {avatar && <Avatar avatar={avatar} size={22} glow={false} />}
         <span
           className={`${LABEL} text-sibyl-accent`}
@@ -226,15 +228,12 @@ function MessageImpl({
       </div>
       <div className="min-w-0">
         {message.content ? (
-          <div className={streaming ? 'caret-wrap' : ''}>
-            <Markdown source={message.content} tintQuotes />
-            {streaming && <span className="caret" />}
-          </div>
-        ) : message.error || message.stopped ? null : (
-          <div className="flex items-center gap-1 py-2">
-            <span className="h-2 w-2 animate-pulse-glow rounded-full bg-sibyl-accent" />
-            <span className="h-2 w-2 animate-pulse-glow rounded-full bg-sibyl-accent [animation-delay:0.2s]" />
-            <span className="h-2 w-2 animate-pulse-glow rounded-full bg-sibyl-accent [animation-delay:0.4s]" />
+          <Markdown source={message.content} tintQuotes streaming={streaming} />
+        ) : active && !message.error && !message.stopped && (
+          <div role="status" aria-label="Preparing a reply" className="flex items-center gap-1 py-2">
+            <span className="h-2 w-2 rounded-full bg-sibyl-accent" />
+            <span className="h-2 w-2 rounded-full bg-sibyl-accent" />
+            <span className="h-2 w-2 rounded-full bg-sibyl-accent" />
           </div>
         )}
 

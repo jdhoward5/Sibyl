@@ -24,8 +24,9 @@ Run this checklist on both Windows and macOS:
    closes it, and focus returns to the opener.
 5. Operate scene Play/Pause/Stop/Step and cast controls. Confirm focus remains
    visible at 125% scale.
-6. Enable reduced motion and confirm decorative fades, shimmer, caret blink,
-   and pulse animations stop.
+6. Enable reduced motion and confirm the speaker markers appear immediately,
+   the drawers open without sliding, and transcript search jumps to its result.
+   Confirm decorative fades, shimmer, and pulse animations stop.
 
 ## Screen-reader pass
 

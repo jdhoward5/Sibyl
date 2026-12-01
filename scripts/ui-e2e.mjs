@@ -154,6 +154,9 @@ async function run() {
     await shot('01-boot.png')
     log('app booted with seeded conversations')
     await assertAccessible('Chat')
+    assert(await page.locator('.conversation-transcript [id^="msg-"]').evaluateAll((messages) =>
+      messages.length > 0 && messages.every((message) => getComputedStyle(message.firstElementChild).animationName === 'none')
+    ), 'restored dialogue is readable without an entrance animation')
 
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     await appearanceButton.click()
@@ -932,6 +935,73 @@ async function run() {
       await page.getByRole('button', { name: 'Send', exact: true }).isEnabled(),
       'loading a model from setup returns to the draft and enables Send')
     await messageDraft.clear()
+
+    // Drive the real scene UI and stream events with the model stub above.
+    await app.evaluate(({ ipcMain }) => {
+      const lines = ['The beacon holds.', 'I can see a light across the bay.', 'Then we know where to go.']
+      let beatIndex = 0
+      ipcMain.removeHandler('chat:advance')
+      ipcMain.handle('chat:advance', (event, { conversationId, assistantMessageId }) => {
+        const beat = { conversationId, messageId: assistantMessageId }
+        globalThis.e2eSceneBeat = beat
+        event.sender.send('chat:event', { ...beat, type: 'token', text: lines[beatIndex++] })
+        return { ok: true }
+      })
+    })
+    const notificationDismiss = page.getByRole('button', { name: 'Dismiss notification' })
+    if (await notificationDismiss.isVisible()) await notificationDismiss.click()
+
+    const reduceMotion = page.getByRole('switch', { name: 'Reduce motion' })
+    const studio = page.getByRole('button', { name: 'Studio', exact: true })
+    const sceneTitle = page.getByText('A storm at the beacon', { exact: true }).first()
+    const liveAttribution = page.locator('.conversation-transcript [data-active-turn]')
+    for (const [mode, systemMotion, appReduced, speaker, size] of [
+      ['full', 'no-preference', false, 'Ada', windowSize],
+      ['system-reduced', 'reduce', false, 'Cy', [940, 640]],
+      ['app-reduced', 'no-preference', true, 'Bo', windowSize]
+    ]) {
+      await page.emulateMedia({ reducedMotion: systemMotion })
+      await page.getByRole('button', { name: 'Settings', exact: true }).click()
+      await appearanceButton.click()
+      if (await reduceMotion.getAttribute('aria-checked') !== String(appReduced)) await reduceMotion.click()
+      await studio.click()
+      await sceneTitle.click()
+      await app.evaluate(({ BrowserWindow }, dimensions) => BrowserWindow.getAllWindows()[0].setSize(...dimensions), size)
+      const speakerButton = page.getByRole('button', { name: `Have ${speaker} speak next`, exact: true })
+      await speakerButton.click()
+      await page.locator('.conversation-transcript .prose-streaming').waitFor()
+      assert(await speakerButton.getAttribute('aria-current') === 'true' && await liveAttribution.getByText(speaker, { exact: true }).isVisible(),
+        `${mode} motion identifies the actual scene speaker in the cast and transcript`)
+      const markers = await page.locator('[data-active-turn]').evaluateAll((elements) => elements.map((element) => {
+        const style = getComputedStyle(element, '::before')
+        return { animation: style.animationName, visible: style.content !== 'none' && style.opacity === '1' }
+      }))
+      assert(markers.length === 2 && markers.every(({ animation, visible }) =>
+        visible && animation === (mode === 'full' ? 'turn-marker-enter' : 'none')
+      ), `${mode} motion keeps both speaker markers visible`)
+      await shot(`06-speaker-${mode}.png`)
+      await app.evaluate(({ BrowserWindow }) => {
+        BrowserWindow.getAllWindows()[0].webContents.send('chat:event', {
+          ...globalThis.e2eSceneBeat,
+          type: 'done',
+          stats: { promptTokens: 10, completionTokens: 4, tokensPerSecond: 20, durationMs: 200 }
+        })
+      })
+      await liveAttribution.waitFor({ state: 'detached' })
+      assert(await speakerButton.getAttribute('aria-current') === null, 'the cast clears the current speaker when the beat ends')
+
+      await page.getByTitle('More').click()
+      await page.getByText('Conversation settings & export', { exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: 'Conversation settings' })
+      assert(await dialog.evaluate((element) => getComputedStyle(element).animationName) ===
+        (mode === 'full' ? 'side-drawer-enter' : 'none'), `${mode} motion applies to the settings drawer`)
+      assert(await page.locator('.conversation-transcript').evaluate((element) => getComputedStyle(element).scrollBehavior) ===
+        (mode === 'full' ? 'smooth' : 'auto'), `${mode} motion applies to transcript search scrolling`)
+      if (mode === 'full') await shot('06-motion-drawer.png')
+      await dialog.getByRole('button', { name: 'Close conversation settings' }).press('Escape')
+      await dialog.waitFor({ state: 'hidden' })
+    }
+
     // Deleting a local model must deregister it but NEVER delete the user's file.
     await page.evaluate((id) => window.sibyl.models.delete(id), imported.id)
     await page.waitForTimeout(300)

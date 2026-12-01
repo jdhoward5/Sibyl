@@ -176,11 +176,15 @@ function CodeBlock({ code, lang }: { code: string; lang?: string }) {
   )
 }
 
-export function Markdown({ source, tintQuotes = false }: { source: string; tintQuotes?: boolean }) {
+export function Markdown({ source, tintQuotes = false, streaming = false }: {
+  source: string
+  tintQuotes?: boolean
+  streaming?: boolean
+}) {
   const blocks = parseBlocks(source)
   const tq = tintQuotes
   return (
-    <div className={`prose-sibyl selectable${tq ? ' prose-rp' : ''}`}>
+    <div className={`prose-sibyl selectable${tq ? ' prose-rp' : ''}${streaming ? ' prose-streaming' : ''}`}>
       {blocks.map((b, idx) => {
         const key = `b${idx}`
         switch (b.type) {

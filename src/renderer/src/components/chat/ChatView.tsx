@@ -275,6 +275,7 @@ function PersonaStrip({
 function CastChip({
   persona,
   isNext,
+  isCurrent,
   disabled,
   hasModel,
   onSpeak,
@@ -282,6 +283,7 @@ function CastChip({
 }: {
   persona: Persona
   isNext: boolean
+  isCurrent: boolean
   disabled: boolean
   hasModel: boolean
   onSpeak: () => void
@@ -290,8 +292,9 @@ function CastChip({
   const color = persona.avatar.gradient[0]
   return (
     <div
-      className={`flex shrink-0 items-center gap-1 rounded-full border p-1 transition-colors ${
-        isNext ? 'border-sibyl-accent/60 bg-sibyl-accent/[0.08]' : 'border-sibyl-border hover:border-sibyl-accent/40'
+      data-active-turn={isCurrent || undefined}
+      className={`cast-chip turn-marker flex shrink-0 items-center gap-1 rounded-full border p-1 transition-colors ${
+        isCurrent || isNext ? 'border-sibyl-accent/60 bg-sibyl-accent/[0.08]' : 'border-sibyl-border hover:border-sibyl-accent/40'
       }`}
     >
       <button
@@ -299,6 +302,7 @@ function CastChip({
         disabled={disabled || !hasModel}
         title={`${persona.name} speaks next`}
         aria-label={`Have ${persona.name} speak next`}
+        aria-current={isCurrent || undefined}
         className="no-drag flex items-center gap-1.5 rounded-full disabled:cursor-not-allowed"
       >
         <Avatar avatar={persona.avatar} size={24} glow={false} ring={isNext ? color : undefined} />
@@ -400,10 +404,12 @@ function AddCastMenu({ conversation, disabled }: { conversation: Conversation; d
 /** Header strip for a scene: the cast, transport (play/step), and the controls. */
 function SceneStrip({
   conversation,
+  activeSpeakerId,
   onFind,
   onThreadSettings
 }: {
   conversation: Conversation
+  activeSpeakerId?: string
   onFind: () => void
   onThreadSettings: () => void
 }) {
@@ -440,7 +446,8 @@ function SceneStrip({
               <CastChip
                 key={p.id}
                 persona={p}
-                isNext={p.id === nextId && !playing}
+                isNext={p.id === nextId && !playing && !busy}
+                isCurrent={p.id === activeSpeakerId}
                 disabled={busy || playing}
                 hasModel={hasModel}
                 onSpeak={() => void actions.advanceScene(p.id)}
@@ -550,7 +557,7 @@ export function ChatView() {
   const personas = useStore((s) => s.settings?.personas ?? [])
   const pickerOpen = useStore((s) => s.personaPickerOpen)
   const hasConversations = useStore((s) => s.conversations.length > 0)
-  const generating = useStore((s) => s.turnOperation.phase === 'generating')
+  const turn = useStore((s) => s.turnOperation)
   const scrollRef = useRef<HTMLDivElement>(null)
   const findInputRef = useRef<HTMLInputElement>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -561,6 +568,9 @@ export function ChatView() {
   const [expandedSummary, setExpandedSummary] = useState<string | null>(null)
   const messages = conversation?.messages ?? []
   const lastLen = messages[messages.length - 1]?.content.length ?? 0
+  const activeMessage = turn.messageId && turn.conversationId === conversation?.id && rendererTurnIsBusy(turn)
+    ? messages.find((message) => message.id === turn.messageId && message.role === 'assistant')
+    : undefined
 
   const persona = conversation
     ? resolveConversationPersona(conversation, conversation.personaId, personas)
@@ -586,7 +596,7 @@ export function ChatView() {
     const el = scrollRef.current
     if (!el) return
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 200
-    if (nearBottom) el.scrollTop = el.scrollHeight
+    if (nearBottom) el.scrollTo({ top: el.scrollHeight, behavior: 'instant' })
   }, [messages.length, lastLen])
 
   const visible = messages.filter((m) => m.role !== 'system')
@@ -638,7 +648,7 @@ export function ChatView() {
 
   useEffect(() => {
     if (!findOpen || !currentMatchId) return
-    document.getElementById(`msg-${currentMatchId}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    document.getElementById(`msg-${currentMatchId}`)?.scrollIntoView({ block: 'center' })
   }, [findOpen, currentMatchId])
 
   const stepMatch = (dir: number): void => {
@@ -657,6 +667,7 @@ export function ChatView() {
             {scene ? (
               <SceneStrip
                 conversation={conversation!}
+                activeSpeakerId={activeMessage?.speakerId}
                 onFind={() => {
                   setFindOpen(true)
                   setTimeout(() => findInputRef.current?.focus(), 0)
@@ -731,7 +742,7 @@ export function ChatView() {
                 </p>
               </div>
             ) : (
-              <div ref={scrollRef} className="flex-1 overflow-y-auto">
+              <div ref={scrollRef} className="conversation-transcript flex-1 overflow-y-auto">
                 <OverflowBanner />
                 <div className="mx-auto flex max-w-[680px] flex-col gap-[26px] px-7 py-7">
                   {scene
@@ -749,7 +760,8 @@ export function ChatView() {
                         <div id={`msg-${m.id}`} className={foldedThroughIdx >= 0 && i <= foldedThroughIdx ? 'opacity-45' : ''}>
                           <Message
                             message={m}
-                            streaming={generating && i === visible.length - 1 && m.role === 'assistant'}
+                            active={m === activeMessage}
+                            streaming={m === activeMessage && turn.phase === 'generating'}
                             isLast={i === visible.length - 1}
                             highlighted={m.id === currentMatchId}
                             speaker={beatSpeaker}
