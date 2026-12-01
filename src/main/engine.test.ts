@@ -28,6 +28,7 @@ const fakes = vi.hoisted(() => {
   const installed = new Map<string, InstalledModel>()
   const sessions: Array<{
     prompt: ReturnType<typeof vi.fn>
+    promptWithMeta: ReturnType<typeof vi.fn>
     setChatHistory: ReturnType<typeof vi.fn>
   }> = []
   const llama = { loadModel: vi.fn(), getVramState: vi.fn(async () => ({ total: 1, used: 0 })), gpu: false }
@@ -46,9 +47,25 @@ vi.mock('./llama', () => ({
 
 vi.mock('node-llama-cpp', () => ({
   LlamaChatSession: class {
-    prompt = vi.fn(async () => 'ok')
+    prompt = vi.fn<(prompt: string, options?: unknown) => Promise<string>>(async () => 'ok')
+    promptWithMeta = vi.fn(async (prompt: string, options: unknown) => ({
+      responseText: await this.prompt(prompt, options),
+      stopReason: 'eogToken'
+    }))
     setChatHistory = vi.fn()
-    constructor() {
+    chatWrapper = {
+      generateContextState: ({ chatHistory }: {
+        chatHistory: Array<{ type: string; text?: string }>
+      }) => ({
+        contextText: {
+          tokenize: (tokenizer: (text: string) => number[]) =>
+            tokenizer(chatHistory.map(({ type, text }) => `${type}: ${text ?? ''}`).join('\n'))
+        }
+      })
+    }
+    model: unknown
+    constructor({ contextSequence }: { contextSequence: { model: unknown } }) {
+      this.model = contextSequence.model
       fakes.sessions.push(this)
     }
   }
@@ -69,18 +86,23 @@ function model(id: string): InstalledModel {
 }
 
 function nativeModel() {
-  const sequence = { nextTokenIndex: 0, dispose: vi.fn() }
+  const tokenize = vi.fn((text: string) =>
+    Array.from({ length: Math.max(1, Math.ceil(text.length / 4)) }, (_, i) => i)
+  )
+  const sequence = { model: { tokenizer: tokenize }, nextTokenIndex: 0, dispose: vi.fn() }
   const context = {
+    contextSize: 2048,
     getSequence: vi.fn(() => sequence),
     dispose: vi.fn(async () => undefined)
   }
   const value = {
     trainContextSize: 4096,
-    createContext: vi.fn(async () => context),
+    createContext: vi.fn(async ({ contextSize }: { contextSize: number }) => {
+      context.contextSize = contextSize
+      return context
+    }),
     dispose: vi.fn(async () => undefined),
-    tokenize: vi.fn((text: string) =>
-      Array.from({ length: Math.max(1, Math.ceil(text.length / 4)) }, (_, i) => i)
-    )
+    tokenize
   }
   return { value, context, sequence }
 }
@@ -715,6 +737,143 @@ describe('InferenceEngine lifecycle', () => {
     expect(result.compaction.foldedCount).toBe(3)
   })
 
+  it('compacts an oversized excerpt without dropping the end or the existing recap', async () => {
+    fakes.llama.loadModel.mockResolvedValueOnce(nativeModel().value)
+    const thread: Conversation = {
+      ...conversation,
+      messages: [
+        { id: 'first', role: 'user', content: 'The voyage began.', createdAt: '' },
+        { id: 'long', role: 'assistant', content: `The crate was loaded. ${'x'.repeat(12_000)} The crew arrived.`, createdAt: '' },
+        { id: 'last', role: 'user', content: 'What happens next?', createdAt: '' }
+      ],
+      compaction: {
+        summary: 'The crew accepted the assignment.', throughMessageId: 'first',
+        foldedCount: 1, originalTokens: 10, summaryTokens: 9, compactedAt: ''
+      }
+    }
+    const engine = new InferenceEngine()
+    await engine.load('model-a')
+    const session = fakes.sessions.at(-1)!
+    session.prompt.mockImplementation(async (input: string) => {
+      if (input.startsWith('Combine')) return 'The crew accepted the assignment, loaded the crate, and arrived.'
+      if (input.includes('accepted the assignment')) return 'The crew accepted the assignment.'
+      if (input.includes('arrived')) return 'The crew arrived.'
+      return 'The crew loaded the crate.'
+    })
+
+    const { compaction } = await engine.compact(thread)
+    expect(compaction).toMatchObject({
+      throughMessageId: 'long',
+      foldedCount: 2,
+      summary: 'The crew accepted the assignment, loaded the crate, and arrived.'
+    })
+    const calls = session.prompt.mock.calls
+    const transcript = calls.filter(([input]) => String(input).startsWith('Transcript excerpt:'))
+    expect(transcript.length).toBeGreaterThan(1)
+    expect(transcript.every(([input]) => String(input).includes('[long] Assistant: '))).toBe(true)
+    expect(transcript.at(-1)?.[0]).toContain('The crew arrived.')
+    expect(transcript.flatMap(([input]) => String(input).match(/x{2,}/g) ?? []).join('')).toBe('x'.repeat(12_000))
+    expect(calls.at(-1)?.[0]).toContain('The crew accepted the assignment.')
+    expect(calls.at(-1)?.[0]).not.toContain('What happens next?')
+    for (const [index, [input, options]] of calls.entries()) {
+      const [{ text }] = session.setChatHistory.mock.calls[index][0]
+      expect(Math.ceil((text.length + String(input).length + 23) / 4) + options.maxTokens + 16).toBeLessThan(2048)
+    }
+  })
+
+  it('leaves retained messages live when shrinking an oversized existing recap', async () => {
+    fakes.llama.loadModel.mockResolvedValueOnce(nativeModel().value)
+    const thread: Conversation = {
+      ...conversation,
+      messages: [
+        { id: 'folded', role: 'user', content: 'The voyage began.', createdAt: '' },
+        { id: 'retained', role: 'assistant', content: 'The crew arrived.', createdAt: '' }
+      ],
+      compaction: {
+        summary: 'x'.repeat(1400), throughMessageId: 'folded', foldedCount: 1,
+        originalTokens: 400, summaryTokens: 350, compactedAt: ''
+      }
+    }
+    const engine = new InferenceEngine()
+    await engine.load('model-a')
+    const session = fakes.sessions.at(-1)!
+    session.prompt.mockResolvedValueOnce('The voyage began.')
+
+    await expect(engine.compact(thread)).resolves.toMatchObject({
+      compaction: { throughMessageId: 'folded', foldedCount: 1, summary: 'The voyage began.' }
+    })
+    expect(session.prompt.mock.lastCall?.[0]).not.toContain('The crew arrived.')
+  })
+
+  it('reserves the pending input and leaves room for two ordinary chat replies in a tight window', async () => {
+    fakes.settings.load.systemPrompt = 'a'.repeat(5800)
+    fakes.llama.loadModel.mockResolvedValueOnce(nativeModel().value)
+    let thread: Conversation = {
+      ...conversation,
+      messages: [
+        { id: 'first', role: 'user', content: 'x'.repeat(200), createdAt: '' },
+        { id: 'recent', role: 'assistant', content: 'y'.repeat(1024), createdAt: '' }
+      ]
+    }
+    const content = 'z'.repeat(160)
+    const projection = { conversationId: thread.id, prospectiveInput: { content } }
+    const engine = new InferenceEngine()
+    await engine.load('model-a')
+    const session = fakes.sessions.at(-1)!
+    session.prompt.mockResolvedValue('The crew addressed the situation.')
+
+    expect(await engine.computeProjectedUsage(thread, projection)).toMatchObject({ shouldAutoCompact: true })
+    const { compaction } = await engine.compact(thread, 'context', projection)
+    expect(compaction.throughMessageId).toBe('recent')
+    expect(session.prompt.mock.lastCall?.[0]).not.toContain(content)
+    thread = { ...thread, compaction }
+    const createdAt = new Date(Date.parse(compaction.compactedAt) + 1000).toISOString()
+    for (let turn = 0; turn < 2; turn++) {
+      const usage = await engine.computeProjectedUsage(thread, projection)
+      expect(usage).toMatchObject({ shouldAutoCompact: false, willOverflow: false, compactionRunwayActive: true })
+      const request: Conversation = {
+        ...thread,
+        messages: [...thread.messages, { id: `user-${turn}`, role: 'user', content, createdAt }]
+      }
+      await engine.generate(request, content, `reply-${turn}`, undefined)
+      expect(session.prompt).toHaveBeenLastCalledWith(content, expect.objectContaining({
+        maxTokens: usage.responseReserveTokens
+      }))
+      thread = {
+        ...request,
+        messages: [...request.messages, {
+          id: `reply-${turn}`, role: 'assistant',
+          content: 'y'.repeat(usage.responseReserveTokens * 4), createdAt
+        }]
+      }
+    }
+  })
+
+  it('skips threshold-only compaction when the fixed prompt is already above the threshold', async () => {
+    fakes.settings.load.systemPrompt = 'a'.repeat(5800)
+    fakes.settings.context.compactThreshold = 0.5
+    fakes.llama.loadModel.mockResolvedValueOnce(nativeModel().value)
+    const engine = new InferenceEngine()
+    await engine.load('model-a')
+    const usage = await engine.computeProjectedUsage(conversation, {
+      conversationId: conversation.id,
+      prospectiveInput: { content: 'Hello again.' }
+    })
+    expect(usage.fraction).toBeGreaterThan(0.5)
+    expect(usage).toMatchObject({ shouldAutoCompact: false, willOverflow: false })
+  })
+
+  it('rejects compaction before generation when the pending input leaves no room for a summary', async () => {
+    fakes.llama.loadModel.mockResolvedValueOnce(nativeModel().value)
+    const engine = new InferenceEngine()
+    await engine.load('model-a')
+    await expect(engine.compact(conversation, 'context', {
+      conversationId: conversation.id,
+      prospectiveInput: { content: 'x'.repeat(8200) }
+    })).rejects.toThrow('too little context space')
+    expect(fakes.sessions.at(-1)!.prompt).not.toHaveBeenCalled()
+  })
+
   it('summarizes the complete public transcript in bounded chunks and resumes from the paragraph', async () => {
     fakes.llama.loadModel.mockResolvedValueOnce(nativeModel().value)
     fakes.settings.personas = ['ada', 'bo'].map((id) => ({
@@ -786,6 +945,61 @@ describe('InferenceEngine lifecycle', () => {
     )
   })
 
+  it('retries an empty or truncated merge without regenerating completed excerpts', async () => {
+    fakes.llama.loadModel.mockResolvedValueOnce(nativeModel().value)
+    const thread: Conversation = {
+      ...conversation,
+      messages: [{
+        id: 'long', role: 'user', content: 'x'.repeat(12_000), createdAt: ''
+      }]
+    }
+    const engine = new InferenceEngine()
+    await engine.load('model-a')
+    const session = fakes.sessions.at(-1)!
+    let merges = 0
+    session.promptWithMeta.mockImplementation(async (input: string) => {
+      if (!input.startsWith('Combine')) return { responseText: 'The crew kept watch.', stopReason: 'eogToken' }
+      merges += 1
+      if (merges === 1) return { responseText: '', stopReason: 'maxTokens' }
+      if (merges === 2) return { responseText: 'The crew watched until', stopReason: 'maxTokens' }
+      return { responseText: 'The crew kept watch until morning.', stopReason: 'eogToken' }
+    })
+
+    await expect(engine.compact(thread, 'full')).resolves.toMatchObject({
+      compaction: { summary: 'The crew kept watch until morning.' }
+    })
+    const calls = session.promptWithMeta.mock.calls
+    const excerpts = calls.filter(([input]) => String(input).startsWith('Transcript excerpt:'))
+    const mergeCalls = calls.filter(([input]) => String(input).startsWith('Combine'))
+    expect(excerpts.length).toBeGreaterThan(1)
+    expect(excerpts.flatMap(([input]) => String(input).match(/x{2,}/g) ?? []).join('')).toBe('x'.repeat(12_000))
+    expect(new Set(mergeCalls.map(([input]) => input)).size).toBe(1)
+    expect(mergeCalls).toHaveLength(3)
+    expect(mergeCalls[1][1]).toMatchObject({ budgets: { thoughtTokens: 0 } })
+  })
+
+  it('retries a paragraph that grows beyond the token budget after formatting', async () => {
+    const native = nativeModel()
+    const tokenize = native.value.tokenize.getMockImplementation()!
+    const formatted = 'The guide said: 12:30.'
+    native.value.tokenize.mockImplementation((text) =>
+      text === formatted ? Array<number>(410).fill(0) : tokenize(text)
+    )
+    fakes.llama.loadModel.mockResolvedValueOnce(native.value)
+    const engine = new InferenceEngine()
+    await engine.load('model-a')
+    const session = fakes.sessions.at(-1)!
+    session.prompt
+      .mockResolvedValueOnce('The guide said:\n\n12:30.')
+      .mockResolvedValueOnce('The guide gave the time as 12:30.')
+
+    await expect(engine.compact(conversation, 'full')).resolves.toMatchObject({
+      compaction: { summary: 'The guide gave the time as 12:30.' }
+    })
+    expect(session.prompt).toHaveBeenCalledTimes(2)
+    expect(session.prompt.mock.calls[0][0]).toBe(session.prompt.mock.calls[1][0])
+  })
+
   it.each([0.85, 0.5])('fits three scene beats after compaction at threshold %s', async (threshold) => {
     fakes.settings.load.contextSize = 4096
     fakes.settings.generation.maxTokens = 2048
@@ -814,7 +1028,7 @@ describe('InferenceEngine lifecycle', () => {
     }
     const projection = { conversationId: scene.id, nextSpeakerId: 'ada' }
     expect(await engine.computeProjectedUsage(scene, projection)).toMatchObject({
-      willOverflow: true, responseReserveTokens: 2048, sceneRunwayActive: false
+      willOverflow: true, responseReserveTokens: 2048, compactionRunwayActive: false
     })
 
     session.prompt.mockResolvedValueOnce(JSON.stringify({ recap: 'x'.repeat(400), facts: [] }))
@@ -830,7 +1044,7 @@ describe('InferenceEngine lifecycle', () => {
         ...projection, nextSpeakerId: speakerId
       })
       expect(usage.usedTokens + 2048).toBeGreaterThan(usage.contextSize)
-      expect(usage).toMatchObject({ willOverflow: false, sceneRunwayActive: true })
+      expect(usage).toMatchObject({ willOverflow: false, compactionRunwayActive: true })
 
       const messageId = `beat-${roleplayState.beatsSinceMaintenance}`
       const reply = 'x'.repeat(usage.responseReserveTokens * 4)
@@ -850,12 +1064,12 @@ describe('InferenceEngine lifecycle', () => {
     }
 
     expect(await engine.computeProjectedUsage(compacted, projection)).toMatchObject({
-      sceneRunwayActive: false
+      compactionRunwayActive: false
     })
     expect(await engine.computeProjectedUsage(
       { ...compacted, roleplayState: { ...roleplayState, beatsSinceMaintenance: 1 } },
       { ...projection, prospectiveInput: { content: 'y'.repeat(8000) } }
-    )).toMatchObject({ willOverflow: true, sceneRunwayActive: false })
+    )).toMatchObject({ willOverflow: true, compactionRunwayActive: false })
   })
 
   it('uses the selected scene speaker ceiling and otherwise the largest adaptive cast reserve', async () => {

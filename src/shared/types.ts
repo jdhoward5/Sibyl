@@ -489,11 +489,11 @@ export interface ContextSettings {
   compactTargetFraction: number
   /** Number of realistically sized future turns compaction should make room for. */
   compactRunwayTurns: number
-  /** Upper bound on most-recent messages kept verbatim (never folded). */
+  /** Upper bound on the number of recent messages kept verbatim. */
   keepRecentMessages: number
   /**
    * Token budget for the kept-recent tail, as a fraction of the window. When the
-   * recent messages are large, compaction folds more than usual (down to a floor)
+   * recent messages are large, compaction folds more than usual
    * so the live tail fits this budget — a fixed message count can't guarantee
    * compaction frees enough.
    */
@@ -680,10 +680,12 @@ export interface ContextUsage {
   fraction: number
   /** Severity given the configured thresholds. */
   level: ContextLevel
-  /** True when usedTokens + responseReserveTokens exceeds contextSize. */
+  /** True when the prompt and reply reserve do not fit in the window. */
   willOverflow: boolean
-  /** A scene can still use its post-compaction reply budget. */
-  sceneRunwayActive?: boolean
+  /** Context pressure warrants an automatic compaction pass if enabled. */
+  shouldAutoCompact: boolean
+  /** The conversation can still use its post-compaction reply budget. */
+  compactionRunwayActive: boolean
   /** True when measured from the live KV cache; false when estimated by tokenizing. */
   exact: boolean
 }

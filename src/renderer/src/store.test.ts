@@ -421,6 +421,32 @@ it('discards a full summary if the user cancels before it is saved', async () =>
   expect(getState().turnOperation.phase).toBe('complete')
 })
 
+it('uses pending input for automatic compaction and surfaces a failed pass', async () => {
+  const active = conversation()
+  const content = 'The next message'
+  const projection = { conversationId: active.id, prospectiveInput: { content } }
+  const projectedUsage = vi.fn(async () => ({
+    ok: true,
+    data: {
+      conversationId: active.id, contextSize: 2048, usedTokens: 1800, responseReserveTokens: 128,
+      fraction: 0.88, willOverflow: false, shouldAutoCompact: true,
+      compactionRunwayActive: false, level: 'critical', exact: false
+    }
+  }))
+  const compact = vi.fn(async () => ({ ok: false, error: 'The model returned an empty summary.' }))
+  const send = vi.fn(async () => ({ ok: true }))
+  Object.assign(window, {
+    sibyl: { ...bridge, chat: { ...bridge.chat, compact, send }, context: { projectedUsage } }
+  })
+  getState().engine = { ...getState().engine, modelId: 'model-a' }
+
+  expect(await actions.sendMessage(content)).toBe(true)
+  expect(projectedUsage).toHaveBeenCalledWith(projection)
+  expect(compact).toHaveBeenCalledWith(active.id, projection)
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({ message: content }))
+  expect(getState().toast).toMatchObject({ kind: 'error', message: 'The model returned an empty summary.' })
+})
+
 it.each([false, true])('checks the director-selected speaker before auto-compacting (overflow: %s)', async (willOverflow) => {
   const scene = sceneWithDirections()
   scene.director = {
@@ -440,7 +466,8 @@ it.each([false, true])('checks the director-selected speaker before auto-compact
       responseReserveTokens: willOverflow ? 512 : 128,
       fraction: 0.9,
       willOverflow,
-      sceneRunwayActive: !willOverflow,
+      shouldAutoCompact: willOverflow,
+      compactionRunwayActive: !willOverflow,
       level: 'critical',
       exact: false
     }
@@ -458,6 +485,7 @@ it.each([false, true])('checks the director-selected speaker before auto-compact
   expect(await actions.advanceScene()).toBe(true)
   expect(projectedUsage).toHaveBeenCalledWith({ conversationId: scene.id, nextSpeakerId: 'character-c' })
   expect(compact).toHaveBeenCalledTimes(willOverflow ? 1 : 0)
+  if (willOverflow) expect(compact).toHaveBeenCalledWith(scene.id, { conversationId: scene.id, nextSpeakerId: 'character-c' })
   expect(advance).toHaveBeenCalledWith(expect.objectContaining({ speakerId: 'character-c' }))
 })
 

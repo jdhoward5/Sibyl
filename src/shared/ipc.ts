@@ -226,7 +226,7 @@ export interface SibylBridge {
     abortDirector(conversationId: string): Promise<Result<{ aborted: boolean }>>
     abort(req: ChatAbortRequest): Promise<Result<{ aborted: boolean }>>
     /** Summarize older turns of a conversation into a compaction record. */
-    compact(conversationId: string): Promise<Result<CompactionResult>>
+    compact(conversationId: string, projection?: ContextUsageProjection): Promise<Result<CompactionResult>>
     summarize(conversationId: string): Promise<Result<CompactionResult>>
     abortSummarize(conversationId: string): Promise<Result<{ aborted: boolean }>>
     /**

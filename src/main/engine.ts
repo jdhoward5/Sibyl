@@ -29,7 +29,8 @@ import {
   personaPromptForSpeaker,
   messageContentForSpeaker,
   resolveConversationPersona,
-  roleplayStatePrompt
+  roleplayStatePrompt,
+  upsertRoleplayFact
 } from '@shared/roleplay'
 import {
   buildBeatPrompt,
@@ -56,8 +57,24 @@ const SUMMARY_PREFIX =
   'Summary of earlier conversation (older turns were condensed to save context):\n'
 
 const CONTEXT_TOKEN_MARGIN = 16
-const MIN_SCENE_RUNWAY_REPLY_TOKENS = 128
+const MIN_RUNWAY_REPLY_TOKENS = 128
 const SUMMARY_TEMPLATE_MARGIN = 64
+const MIN_SUMMARY_TOKENS = 64
+
+interface SummarySource {
+  text: string
+  label?: string
+  messageId?: string
+}
+
+interface SummaryExcerpt {
+  text: string
+  messageIds: string[]
+}
+
+const SUMMARY_RETRY_INSTRUCTION = '\nAnswer directly with a shorter, complete response.'
+const TRANSCRIPT_LABEL = 'Transcript excerpt:\n'
+const MERGE_LABEL = 'Combine these chronological section recaps, preserving details from every section:\n'
 
 function oneParagraph(output: string): string {
   return output.trim()
@@ -343,7 +360,7 @@ export class InferenceEngine extends EventEmitter {
         this.context = context
         this.sequence = sequence
         this.session = session
-        this.contextSize = contextSize
+        this.contextSize = context.contextSize
         this.loadedModelId = modelId
         this.loadedConfiguration = configuration
         this.sessionConversationId = null
@@ -621,33 +638,6 @@ export class InferenceEngine extends EventEmitter {
     return this.session
   }
 
-  /**
-   * Reload a conversation's full live history into the shared session — used after
-   * a cancelled/failed compaction clobbered it — so the next turn continues
-   * without a surprise rebuild. Falls back to invalidating the session if the
-   * history can't be restored.
-   */
-  private async restoreSession(conversation: Conversation): Promise<void> {
-    if (!this.session) return
-    try {
-      const settings = await getSettings()
-      const systemPrompt = this.systemPromptFor(conversation, settings)
-      const prior = this.liveMessages(conversation).filter((m) => m.role !== 'system')
-      this.session.setChatHistory(
-        this.toHistory(prior, systemPrompt, conversation.personaId, conversation.knowledgeMode)
-      )
-      this.sessionConversationId = conversation.id
-      this.sessionInputFingerprint = this.warmSessionFingerprint(
-        conversation,
-        settings,
-        systemPrompt
-      )
-    } catch {
-      this.sessionConversationId = null // couldn't restore — force a clean rebuild next turn
-      this.sessionInputFingerprint = null
-    }
-  }
-
   async generate(
     conversation: Conversation,
     userText: string,
@@ -689,10 +679,12 @@ export class InferenceEngine extends EventEmitter {
     try {
       const settings = await getSettings()
       const opts = this.generationFor(conversation, settings, optionsOverride)
-      const maxTokens = this.availableCompletionTokens(
-        this.estimateConversationTokens(conversation, settings),
-        opts.maxTokens
+      const estimatedPrompt = this.estimateConversationTokens(conversation, settings)
+      const available = this.availableCompletionTokens(estimatedPrompt, opts.maxTokens)
+      const runwayLimit = conversation.compaction && this.runwayReplyLimit(
+        conversation, settings, estimatedPrompt, Math.min(available, this.responseReserve(conversation, settings))
       )
+      const maxTokens = Math.min(available, runwayLimit ?? available)
       const session = await this.ensureSession(conversation, userText)
       await this.setState('generating')
       if (controller.signal.aborted) throw new Error('Generation aborted.')
@@ -1008,7 +1000,7 @@ export class InferenceEngine extends EventEmitter {
       const beat = this.buildSceneBeat(conversation, speaker, cast)
       const promptTokens = this.estimateSceneBeatTokens(beat)
       const available = this.availableCompletionTokens(promptTokens, opts.maxTokens)
-      const runwayLimit = this.sceneRunwayReplyLimit(
+      const runwayLimit = this.runwayReplyLimit(
         conversation,
         settings,
         promptTokens,
@@ -1301,50 +1293,51 @@ export class InferenceEngine extends EventEmitter {
     return Math.min(1024, Math.max(64, Math.ceil(p75 * 1.2 + 16)))
   }
 
-  /**
-   * Estimate prompt tokens that compaction cannot reclaim: system/persona/scene
-   * framing and other fixed overhead, excluding the live tail and old summary.
-   * For scenes use the largest cast prompt so changing speakers stays safe.
-   */
-  private fixedPromptTokensForCompaction(
+  private compactionPromptTokens(
     conversation: Conversation,
     settings: AppSettings,
-    liveTokens: number,
-    summaryTokens: number
+    nextSpeakerId?: string
   ): number {
-    const estimates = isScene(conversation)
-      ? sceneCast(conversation, settings.personas).map((persona) =>
-          this.estimateConversationTokens(conversation, settings, persona.id)
-        )
-      : [this.estimateConversationTokens(conversation, settings)]
-    const total = estimates.length ? Math.max(...estimates) : 0
-    return Math.max(0, total - liveTokens - summaryTokens)
+    const cast = isScene(conversation) && !nextSpeakerId ? sceneCast(conversation, settings.personas) : []
+    return cast.length
+      ? Math.max(...cast.map(({ id }) => this.estimateConversationTokens(conversation, settings, id)))
+      : this.estimateConversationTokens(conversation, settings, nextSpeakerId)
   }
 
   /**
-   * Share the remaining space between the beats after a compaction. Sizing
-   * generation and preflight the same way prevents a large pre-compaction
-   * reply from immediately triggering another summary.
+   * Share the remaining space between turns after compaction. Preflight and
+   * generation use the same calculation so the next reply leaves room to continue.
    */
-  private sceneRunwayReplyLimit(
+  private runwayReplyLimit(
     conversation: Conversation,
     settings: AppSettings,
     promptTokens: number,
     maxTokens: number
   ): number | undefined {
     const contextSize = this.contextSize ?? 0
-    if (!contextSize || !settings.context.autoCompact || !conversation.compaction) return
+    const compaction = conversation.compaction
+    if (!contextSize || !settings.context.autoCompact || !compaction) return
 
-    const beatsLeft =
-      settings.context.compactRunwayTurns - (conversation.roleplayState?.beatsSinceMaintenance ?? 0)
-    const minimumReply = Math.min(maxTokens, MIN_SCENE_RUNWAY_REPLY_TOKENS)
+    const scene = isScene(conversation)
+    const completedTurns = scene
+      ? conversation.roleplayState?.beatsSinceMaintenance ?? 0
+      : this.liveMessages(conversation).filter((message) =>
+        message.role === 'assistant' && message.content.trim() &&
+        message.createdAt >= compaction.compactedAt
+      ).length
+    const turnsLeft = settings.context.compactRunwayTurns - completedTurns
+    const nextInput = scene ? 0 : this.expectedUserTurnTokens(conversation)
+    const minimumReply = Math.min(maxTokens, MIN_RUNWAY_REPLY_TOKENS)
     const available = contextSize - promptTokens
-    const turns = Math.min(beatsLeft, Math.floor(available / (minimumReply + CONTEXT_TOKEN_MARGIN)))
+    const turns = Math.min(turnsLeft, Math.floor(
+      (available + nextInput) / (minimumReply + nextInput + CONTEXT_TOKEN_MARGIN)
+    ))
     if (turns < 1) return
 
     const threshold = Math.ceil(contextSize * settings.context.compactThreshold) - 1
-    const belowThreshold = Math.floor((threshold - promptTokens) / turns) - CONTEXT_TOKEN_MARGIN
-    const fitsInContext = Math.floor(available / turns) - CONTEXT_TOKEN_MARGIN
+    const futureInput = (turns - 1) * nextInput
+    const belowThreshold = Math.floor((threshold - promptTokens - futureInput) / turns) - CONTEXT_TOKEN_MARGIN
+    const fitsInContext = Math.floor((available - futureInput) / turns) - CONTEXT_TOKEN_MARGIN
     return Math.min(fitsInContext, Math.max(minimumReply, belowThreshold))
   }
 
@@ -1363,6 +1356,20 @@ export class InferenceEngine extends EventEmitter {
       throw new Error('The conversation prompt fills the context window. Compact it and try again.')
     }
     return Math.min(configuredMaxTokens, available)
+  }
+
+  private chatCanCompactBelowThreshold(
+    conversation: Conversation,
+    settings: AppSettings,
+    projection: ContextUsageProjection | undefined,
+    threshold: number
+  ): boolean {
+    const roleplayState = conversation.roleplayState && { ...conversation.roleplayState, recap: undefined }
+    const system = this.systemPromptFor({ ...conversation, compaction: undefined, roleplayState }, settings)
+    const input = projection?.prospectiveInput?.content
+    const fixedTokens = this.tokenCount(`${system}\n\n${SUMMARY_PREFIX}`) + 8 +
+      (input ? this.tokenCount(input) + 4 : 0)
+    return fixedTokens + MIN_SUMMARY_TOKENS <= threshold
   }
 
   private async computeUsageSnapshot(
@@ -1401,12 +1408,18 @@ export class InferenceEngine extends EventEmitter {
       }
     }
 
-    const runwayLimit =
-      projectedConversation && isScene(projectedConversation) && this.model
-        ? this.sceneRunwayReplyLimit(projectedConversation, settings, usedTokens, reserve)
-        : undefined
+    const runwayLimit = projectedConversation && this.model
+      ? this.runwayReplyLimit(projectedConversation, settings, usedTokens, reserve)
+      : undefined
     const responseReserveTokens = Math.min(reserve, runwayLimit ?? reserve)
     const fraction = contextSize > 0 ? Math.min(1, usedTokens / contextSize) : 0
+    const willOverflow = contextSize > 0 && usedTokens + responseReserveTokens + CONTEXT_TOKEN_MARGIN > contextSize
+    const shouldAutoCompact = willOverflow || Boolean(
+      projectedConversation && fraction >= compactThreshold && runwayLimit === undefined &&
+      (isScene(projectedConversation) || this.chatCanCompactBelowThreshold(
+        projectedConversation, settings, projection, Math.ceil(contextSize * compactThreshold) - 1
+      ))
+    )
     return {
       conversationId: projectedConversation?.id ?? null,
       usedTokens,
@@ -1414,8 +1427,9 @@ export class InferenceEngine extends EventEmitter {
       responseReserveTokens,
       fraction,
       level: contextLevel(fraction, warnThreshold, compactThreshold),
-      willOverflow: contextSize > 0 && usedTokens + responseReserveTokens > contextSize,
-      sceneRunwayActive: runwayLimit !== undefined,
+      willOverflow,
+      shouldAutoCompact,
+      compactionRunwayActive: runwayLimit !== undefined,
       exact
     }
   }
@@ -1445,45 +1459,147 @@ export class InferenceEngine extends EventEmitter {
     }
   }
 
-  /** Pack transcript lines into the prompt budget, splitting an oversized line without dropping text. */
-  private *summaryExcerpts(lines: string[], tokenBudget: number): Generator<string> {
-    let excerpt: string[] = []
-    let used = 0
-    for (const line of lines) {
-      const tokens = this.tokenCount(line) + 2
-      if (excerpt.length && used + tokens > tokenBudget) {
-        yield excerpt.join('\n\n')
-        excerpt = []
-        used = 0
-      }
-      if (tokens <= tokenBudget) {
-        excerpt.push(line)
-        used += tokens
-        continue
-      }
+  private summaryPromptTokens(session: NLC.LlamaChatSession, system: string, prompt: string): number {
+    const { contextText } = session.chatWrapper.generateContextState({
+      chatHistory: [
+        { type: 'system', text: system },
+        { type: 'user', text: prompt },
+        { type: 'model', response: [] }
+      ]
+    })
+    return contextText.tokenize(session.model.tokenizer).length
+  }
 
-      const characters = Array.from(line)
+  /** Check the rendered chat template and reserve space for the completion and a retry instruction. */
+  private summaryPromptFits(
+    session: NLC.LlamaChatSession,
+    system: string,
+    prompt: string,
+    maxTokens: number
+  ): boolean {
+    return this.summaryPromptTokens(session, system, prompt) + maxTokens + SUMMARY_TEMPLATE_MARGIN <=
+      (this.contextSize ?? 0)
+  }
+
+  /** Split long messages at code-point boundaries and repeat their attribution in each excerpt. */
+  private *summaryExcerpts(
+    sources: SummarySource[],
+    fits: (text: string) => boolean
+  ): Generator<SummaryExcerpt> {
+    let excerpt: SummaryExcerpt = { text: '', messageIds: [] }
+    for (const { text, label = '', messageId } of sources) {
+      const line = label + text
+      const messageIds = messageId ? [messageId] : []
+      if (excerpt.text) {
+        const combined = `${excerpt.text}\n\n${line}`
+        if (fits(combined)) {
+          excerpt.text = combined
+          excerpt.messageIds.push(...messageIds)
+          continue
+        }
+        yield excerpt
+      }
+      excerpt = { text: line, messageIds }
+      if (fits(line)) continue
+
+      const characters = Array.from(text)
       let start = 0
       while (start < characters.length) {
-        let low = start + 1
-        let high = Math.min(characters.length, start + tokenBudget * 8)
+        let low = start
+        let high = Math.min(characters.length, start + (this.contextSize ?? 0) * 8)
         while (low < high) {
           const middle = Math.ceil((low + high) / 2)
-          const candidate = characters.slice(start, middle).join('')
-          if (this.tokenCount(candidate) + 2 <= tokenBudget) low = middle
+          if (fits(label + characters.slice(start, middle).join(''))) low = middle
           else high = middle - 1
         }
-        const part = characters.slice(start, low).join('')
+        if (low === start) throw new Error('The loaded context window is too small to summarize an excerpt.')
+        excerpt = { text: label + characters.slice(start, low).join(''), messageIds: [...messageIds] }
         start = low
-        if (start < characters.length) {
-          yield part
-        } else {
-          excerpt.push(part)
-          used = this.tokenCount(part) + 2
-        }
+        if (start < characters.length) yield excerpt
       }
     }
-    if (excerpt.length) yield excerpt.join('\n\n')
+    if (excerpt.text) yield excerpt
+  }
+
+  private async runSummaryPass<T>(
+    session: NLC.LlamaChatSession,
+    system: string,
+    prompt: string,
+    maxTokens: number,
+    signal: AbortSignal,
+    read: (output: string) => T
+  ): Promise<T> {
+    let failure = 'The model returned an empty summary.'
+    for (const temperature of [0.3, 0.1, 0.55]) {
+      signal.throwIfAborted()
+      const instructions = temperature === 0.3 ? system : system + SUMMARY_RETRY_INSTRUCTION
+      if (this.summaryPromptTokens(session, instructions, prompt) + maxTokens + CONTEXT_TOKEN_MARGIN >
+        (this.contextSize ?? 0)) {
+        throw new Error('The summary prompt and response do not fit the loaded context window.')
+      }
+      session.setChatHistory([{ type: 'system', text: instructions }])
+      const { responseText, stopReason } = await session.promptWithMeta(prompt, {
+        signal,
+        stopOnAbortSignal: true,
+        temperature,
+        maxTokens,
+        budgets: { thoughtTokens: temperature === 0.3 ? Math.min(32, Math.floor(maxTokens / 8)) : 0, commentTokens: 0 }
+      })
+      signal.throwIfAborted()
+      if (!responseText.trim() || stopReason === 'maxTokens') {
+        failure = responseText.trim()
+          ? 'The model reached the response limit before finishing its summary.'
+          : 'The model returned an empty summary.'
+        continue
+      }
+      try {
+        return read(responseText)
+      } catch (error) {
+        failure = error instanceof Error ? error.message : 'The model returned an invalid summary.'
+      }
+    }
+    throw new Error(`Summary generation failed after three attempts. ${failure}`)
+  }
+
+  private checkRecap(output: string, budget: number, paragraph: boolean): string {
+    const recap = paragraph ? oneParagraph(output) : output.trim()
+    if (!recap) throw new Error('The model returned an empty summary.')
+    if (this.tokenCount(recap) > budget) {
+      throw new Error('The formatted summary exceeds the available token budget.')
+    }
+    return recap
+  }
+
+  private recapSystem(instructions: string, budget: number): string {
+    // Leave slack for tokenization changes during formatting and for a clean stop.
+    return `${instructions} Aim for at most ${Math.floor(budget * 0.8)} tokens in the recap.`
+  }
+
+  private async mergeRecaps(
+    session: NLC.LlamaChatSession,
+    recaps: string[],
+    system: string,
+    budget: number,
+    signal: AbortSignal,
+    paragraph: boolean
+  ): Promise<string> {
+    const maxTokens = budget + 32
+    while (recaps.length > 1) {
+      const merged: string[] = []
+      const sources = recaps.map((text) => ({ text }))
+      for (const excerpt of this.summaryExcerpts(sources, (text) =>
+        this.summaryPromptFits(session, system, MERGE_LABEL + text, maxTokens)
+      )) {
+        merged.push(await this.runSummaryPass(session, system, MERGE_LABEL + excerpt.text, maxTokens, signal,
+          (output) => this.checkRecap(output, budget, paragraph)
+        ))
+      }
+      if (merged.length >= recaps.length) {
+        throw new Error('The loaded context window is too small to merge the section summaries.')
+      }
+      recaps = merged
+    }
+    return recaps[0]
   }
 
   private async summarizeFullHistory(
@@ -1504,14 +1620,14 @@ export class InferenceEngine extends EventEmitter {
     const names = new Map(cast.map((persona) => [persona.id, persona.name]))
     const persona = resolveConversationPersona(conversation, conversation.personaId, settings.personas)
     const user = userDisplayName(conversation.userCharacter)
-    const lines = history.flatMap((message) => {
+    const lines: SummarySource[] = history.flatMap((message) => {
       if (message.director) return []
       const content = messageContentForSpeaker(message, '', 'scoped').trim()
       if (!content) return []
       const speaker = message.role === 'user'
         ? user
         : message.speakerName?.trim() || names.get(message.speakerId ?? '') || persona?.name || 'Assistant'
-      return [`${speaker}: ${content}`]
+      return [{ label: `${speaker}: `, text: content }]
     })
     if (!lines.length) throw new Error('There are no public messages to summarize yet.')
 
@@ -1528,68 +1644,228 @@ export class InferenceEngine extends EventEmitter {
     const promptTokens = cast.length
       ? Math.max(...cast.map(({ id }) => this.estimateConversationTokens(preview, settings, id)))
       : this.estimateConversationTokens(preview, settings)
-    const system =
+    const instructions =
       'Write a detailed recap for someone continuing this conversation. Cover the entire source in order, ' +
       'including its earliest and most recent events. Preserve who did what, character relationships, ' +
       'locations, decisions, promises, unresolved threads, and the exact situation at the end. ' +
       'Condense repeated narration and keep distinct events. Avoid inventing details. ' +
       'Output one substantial paragraph of plain prose with no title, list, or commentary.'
-    const transcriptLabel = 'Transcript excerpt:\n'
-    const mergeLabel = 'Combine these chronological section recaps, preserving details from every section:\n'
     const contextSize = this.contextSize ?? 0
-    const inputBudget = contextSize - this.tokenCount(system) - SUMMARY_TEMPLATE_MARGIN
-    const sourceBudget = inputBudget - Math.max(this.tokenCount(transcriptLabel), this.tokenCount(mergeLabel))
+    const sourceBudget = contextSize - this.summaryPromptTokens(session, this.recapSystem(instructions, 2000), MERGE_LABEL) -
+      SUMMARY_TEMPLATE_MARGIN - 32
     const summaryBudget = Math.min(
       2000,
       Math.floor(contextSize * 0.2),
       // Leave room to merge at least two section recaps and their separators.
       Math.floor((sourceBudget - 16) / 3),
       contextSize - promptTokens - this.tokenCount(SUMMARY_PREFIX) -
-        SUMMARY_TEMPLATE_MARGIN - Math.min(MIN_SCENE_RUNWAY_REPLY_TOKENS, Math.floor(contextSize * 0.1))
+        SUMMARY_TEMPLATE_MARGIN - Math.min(MIN_RUNWAY_REPLY_TOKENS, Math.floor(contextSize * 0.1))
     )
-    if (summaryBudget < 64) {
+    if (summaryBudget < MIN_SUMMARY_TOKENS) {
       throw new Error('The loaded context window is too small to fit a summary and a reply.')
     }
 
-    const excerptBudget = sourceBudget - summaryBudget
-    this.invalidateSession()
-    await this.setState('generating')
-    const summarize = async (prompt: string): Promise<string> => {
-      if (signal.aborted) throw new Error('Summarization cancelled.')
-      if (this.tokenCount(prompt) + summaryBudget > inputBudget) {
-        throw new Error('A transcript excerpt exceeded the summary context budget.')
-      }
-      session.setChatHistory([{ type: 'system', text: system }])
-      const output = await session.prompt(prompt, {
-        signal,
-        stopOnAbortSignal: true,
-        temperature: 0.3,
-        maxTokens: summaryBudget
-      })
-      if (signal.aborted) throw new Error('Summarization cancelled.')
-      const paragraph = oneParagraph(output)
-      if (!paragraph || this.tokenCount(paragraph) > summaryBudget) {
-        throw new Error('The model did not produce a usable paragraph summary.')
-      }
-      return paragraph
+    const system = this.recapSystem(instructions, summaryBudget)
+    const maxTokens = summaryBudget + 32
+    const recaps: string[] = []
+    for (const excerpt of this.summaryExcerpts(lines, (text) =>
+      this.summaryPromptFits(session, system, TRANSCRIPT_LABEL + text, maxTokens)
+    )) {
+      recaps.push(await this.runSummaryPass(session, system, TRANSCRIPT_LABEL + excerpt.text, maxTokens, signal,
+        (output) => this.checkRecap(output, summaryBudget, true)
+      ))
     }
-
-    let recaps: string[] = []
-    for (const excerpt of this.summaryExcerpts(lines, excerptBudget)) {
-      recaps.push(await summarize(transcriptLabel + excerpt))
-      compaction.originalTokens += this.tokenCount(excerpt)
-    }
-    while (recaps.length > 1) {
-      const merged: string[] = []
-      for (const excerpt of this.summaryExcerpts(recaps, excerptBudget)) {
-        merged.push(await summarize(mergeLabel + excerpt))
-      }
-      recaps = merged
-    }
-    compaction.summary = recaps[0]
+    compaction.originalTokens = this.tokenCount(lines.map(({ label, text }) => label + text).join('\n\n'))
+    compaction.summary = await this.mergeRecaps(session, recaps, system, summaryBudget, signal, true)
     compaction.summaryTokens = this.tokenCount(compaction.summary)
     compaction.compactedAt = new Date().toISOString()
     return { compaction }
+  }
+
+  private compactionPreview(conversation: Conversation, result: CompactionResult): Conversation {
+    const roleplayState = conversation.roleplayState
+    return {
+      ...conversation,
+      compaction: result.compaction,
+      roleplayState: roleplayState && {
+        ...roleplayState,
+        recap: result.compaction.summary,
+        beatsSinceMaintenance: 0,
+        facts: (result.roleplayFacts ?? []).reduce(upsertRoleplayFact, roleplayState.facts)
+      }
+    }
+  }
+
+  private async summarizeFold(
+    conversation: Conversation,
+    toFold: ChatMessage[],
+    priorSummary: string | undefined,
+    session: NLC.LlamaChatSession,
+    budget: number,
+    signal: AbortSignal,
+    compactedAt: string
+  ): Promise<{ summary: string; roleplayFacts: RoleplayFact[]; originalTokens: number }> {
+    const transcript: SummarySource[] = toFold.flatMap((message) => {
+      if (message.director) return []
+      const text = messageContentForSpeaker(message, '', 'scoped').trim()
+      if (!text) return []
+      const speaker = message.role === 'user' ? 'User' : message.speakerName?.trim() || 'Assistant'
+      return [{ messageId: message.id, label: `[${message.id}] ${speaker}: `, text }]
+    })
+    const prefix: SummarySource[] = priorSummary
+      ? [{ label: 'Existing summary of the conversation so far:\n', text: priorSummary }]
+      : []
+    const pinned: SummarySource[] = (conversation.roleplayState?.facts ?? [])
+      .filter((fact) => fact.pinned && fact.visibility.kind === 'public')
+      .map((fact) => ({ label: 'Pinned fact (must remain true): ', text: fact.text }))
+    const originalTokens = this.tokenCount(transcript.map(({ label, text }) => label + text).join('\n\n')) +
+      (priorSummary ? this.tokenCount(priorSummary) : 0)
+    if (!transcript.length && !priorSummary) {
+      throw new Error('There are no public messages in the history that can be compacted.')
+    }
+    const paragraph = Boolean(conversation.compaction?.summaryOnly)
+    if (!transcript.length && priorSummary && this.tokenCount(priorSummary) <= budget) {
+      return { summary: priorSummary, roleplayFacts: [], originalTokens }
+    }
+
+    const proseSystem = this.recapSystem(
+      'Write a concise chronological recap of the source. Preserve facts, names, decisions, code, numbers, ' +
+      'relationships, and unresolved questions needed to continue. Keep pinned facts true. ' +
+      'Write third-person notes without commentary or invented details.',
+      budget
+    )
+    const structured = isScene(conversation) && transcript.length > 0
+    const system = structured
+      ? proseSystem + ' Return only a JSON object with keys "recap" (string) and "facts" (array). ' +
+        'Each fact must have "category", "text", and "sourceMessageIds". Category must be one of ' +
+        'time, location, object, condition, obligation, relationship, plot, goal, other. ' +
+        'Extract only public facts from the transcript and copy their bracketed message ids exactly.'
+      : proseSystem
+    const proseMax = budget + 32
+    const maxTokens = structured ? budget + Math.min(256, Math.floor((this.contextSize ?? 0) / 8)) : proseMax
+    const roleplayFacts: RoleplayFact[] = []
+    const summarize = async (prompt: string, messageIds: string[]): Promise<string> => {
+      const allowed = new Set(messageIds)
+      const part = await this.runSummaryPass(session, system, prompt, maxTokens, signal, (output) => {
+        const parsed = structured ? parseRoleplayMaintenance(output, allowed, compactedAt) : { recap: output, facts: [] }
+        return { summary: this.checkRecap(parsed.recap, budget, paragraph), facts: parsed.facts }
+      })
+      roleplayFacts.push(...part.facts)
+      return part.summary
+    }
+    const instruction = [
+      ...[...prefix, ...pinned].map(({ label, text }) => label + text),
+      TRANSCRIPT_LABEL + transcript.map(({ label, text }) => label + text).join('\n\n')
+    ].join('\n\n')
+    if (this.summaryPromptFits(session, system, instruction, maxTokens)) {
+      const summary = await summarize(instruction, transcript.flatMap(({ messageId }) => messageId ? [messageId] : []))
+      return { summary, roleplayFacts, originalTokens }
+    }
+
+    const recaps: string[] = []
+    // Recap the existing summary and pinned facts separately so a long prefix
+    // cannot crowd out the newly folded messages or become extracted evidence.
+    for (const excerpt of this.summaryExcerpts([...prefix, ...pinned], (text) =>
+      this.summaryPromptFits(session, proseSystem, text, proseMax)
+    )) {
+      recaps.push(await this.runSummaryPass(session, proseSystem, excerpt.text, proseMax, signal,
+        (output) => this.checkRecap(output, budget, paragraph)
+      ))
+    }
+    for (const excerpt of this.summaryExcerpts(transcript, (text) =>
+      this.summaryPromptFits(session, system, TRANSCRIPT_LABEL + text, maxTokens)
+    )) {
+      recaps.push(await summarize(TRANSCRIPT_LABEL + excerpt.text, excerpt.messageIds))
+    }
+    const summary = await this.mergeRecaps(session, recaps, proseSystem, budget, signal, paragraph)
+    return { summary, roleplayFacts, originalTokens }
+  }
+
+  private async compactContext(
+    conversation: Conversation,
+    settings: AppSettings,
+    session: NLC.LlamaChatSession,
+    signal: AbortSignal,
+    projection?: ContextUsageProjection
+  ): Promise<CompactionResult> {
+    const live = this.liveMessages(conversation).filter(
+      (message) => message.role !== 'system' &&
+        (message.content.trim() || message.segments?.some((segment) => segment.content.trim()))
+    )
+    const priorSummary = conversation.compaction?.summary?.trim()
+    const latest = live.at(-1)?.id ?? conversation.compaction?.throughMessageId
+    if (!latest) throw new Error('Not enough conversation history to compact yet.')
+    const compactedAt = new Date().toISOString()
+    const compaction = {
+      summary: 'Recap.',
+      summaryOnly: conversation.compaction?.summaryOnly,
+      throughMessageId: latest,
+      foldedCount: conversation.compaction?.foldedCount ?? 0,
+      originalTokens: 0,
+      summaryTokens: 0,
+      compactedAt
+    }
+    const projected = projection ? this.projectedConversation(conversation, projection) : conversation
+    const fixedPrompt = this.compactionPromptTokens(
+      this.compactionPreview(projected, { compaction }), settings, projection?.nextSpeakerId
+    )
+    const contextSize = this.contextSize ?? 0
+    const scene = isScene(conversation)
+    const reserve = this.responseReserve(projected, settings, projection?.nextSpeakerId)
+    const { compactThreshold, compactTargetFraction, compactRunwayTurns, keepRecentFraction,
+      keepRecentMessages, summaryTokenFraction } = settings.context
+    const replyRoom = Math.min(reserve, MIN_RUNWAY_REPLY_TOKENS)
+    const hardPromptLimit = contextSize - replyRoom - CONTEXT_TOKEN_MARGIN
+    // If the fixed prompt alone exceeds the threshold, compaction cannot reduce
+    // it. In that case still reclaim space when the next reply would overflow.
+    const thresholdLimit = Math.ceil(contextSize * compactThreshold) - 1
+    const promptLimit = !scene && projection && fixedPrompt + MIN_SUMMARY_TOKENS <= thresholdLimit
+      ? Math.min(hardPromptLimit, thresholdLimit)
+      : hardPromptLimit
+    const tailAndSummaryBudget = promptLimit - fixedPrompt
+    const summaryBudget = Math.min(
+      summaryBudgetTokens(contextSize, summaryTokenFraction),
+      tailAndSummaryBudget,
+      Math.floor((contextSize - 256) / 3)
+    )
+    if (summaryBudget < MIN_SUMMARY_TOKENS) {
+      throw new Error('There is too little context space for a recap and a reply. Shorten the prompt or increase the context size.')
+    }
+    const expectedTurnTokens = reserve + (scene ? 0 : this.expectedUserTurnTokens(conversation))
+    const hardTailLimit = tailAndSummaryBudget - summaryBudget
+    const targetTailTokens = Math.min(hardTailLimit, compactionTailBudget({
+      contextSize,
+      compactThreshold,
+      compactTargetFraction,
+      compactRunwayTurns,
+      expectedTurnTokens,
+      fixedPromptTokens: fixedPrompt,
+      summaryTokens: summaryBudget,
+      maxTailFraction: keepRecentFraction
+    }))
+    const recentTokens = [...live].reverse().map((message) => this.tokenCount(message.content) + 4)
+    const keep = keepRecentCount(recentTokens, keepRecentMessages, targetTailTokens,
+      recentTokens[0] <= hardTailLimit ? 1 : 0
+    )
+    const toFold = live.slice(0, live.length - keep)
+    const throughMessageId = toFold.at(-1)?.id ?? conversation.compaction?.throughMessageId
+    if (!throughMessageId || (!toFold.length && (!priorSummary || this.tokenCount(priorSummary) <= summaryBudget))) {
+      throw new Error('Not enough conversation history to compact yet.')
+    }
+    compaction.throughMessageId = throughMessageId
+    compaction.foldedCount += toFold.length
+    const { summary, roleplayFacts, originalTokens } = await this.summarizeFold(
+      conversation, toFold, priorSummary, session, summaryBudget, signal, compactedAt
+    )
+    Object.assign(compaction, { summary, summaryTokens: this.tokenCount(summary), originalTokens })
+    const result = { compaction, roleplayFacts }
+    const after = this.compactionPromptTokens(
+      this.compactionPreview(projected, result), settings, projection?.nextSpeakerId
+    )
+    if (after > promptLimit) {
+      throw new Error('Compaction could not free enough space for the next reply.')
+    }
+    return result
   }
 
   abortCompaction(conversationId: string): boolean {
@@ -1605,7 +1881,11 @@ export class InferenceEngine extends EventEmitter {
    * Returns the new compaction record for the caller to persist onto the
    * conversation — the engine does not own conversation state.
    */
-  async compact(conversation: Conversation, mode: 'context' | 'full' = 'context'): Promise<CompactionResult> {
+  async compact(
+    conversation: Conversation,
+    mode: 'context' | 'full' = 'context',
+    projection?: ContextUsageProjection
+  ): Promise<CompactionResult> {
     if (!this.session || !this.model) throw new Error('No model is loaded.')
     const session = this.session
     if (this.activeOperation) throw new Error('Cannot compact while another operation is in progress.')
@@ -1614,187 +1894,25 @@ export class InferenceEngine extends EventEmitter {
     this.activeOperation = operation
     this.abort = controller
     return this.lifecycle.run(async () => {
-    try {
-      const settings = await getSettings()
-      if (mode === 'full') {
-        return await this.summarizeFullHistory(conversation, settings, session, controller.signal)
-      }
-      const maxKeep = Math.max(0, settings.context.keepRecentMessages)
-
-      const live = this.liveMessages(conversation).filter(
-        (m) => m.role !== 'system' && m.content.trim()
-      )
-      // Token-budget the kept-recent tail: when the recent messages are large,
-      // keep fewer than `maxKeep` so compaction actually frees space (a fixed
-      // count can leave the window full). Falls back to the count when the
-      // context size isn't known yet.
-      const contextSize = this.contextSize ?? 0
-      const recentTokens = [...live]
-        .reverse()
-        .map((message) => this.tokenCount(message.content) + 4)
-      const liveTokens = recentTokens.reduce((total, tokens) => total + tokens, 0)
-      const priorSummary = conversation.compaction?.summary?.trim()
-      const priorSummaryTokens = priorSummary ? this.tokenCount(priorSummary) : 0
-      const summaryBudget = summaryBudgetTokens(
-        contextSize,
-        settings.context.summaryTokenFraction
-      )
-      const responseReserve = this.responseReserve(conversation, settings)
-      const expectedTurnTokens =
-        responseReserve + (isScene(conversation) ? 0 : this.expectedUserTurnTokens(conversation))
-      const targetTailTokens =
-        contextSize > 0
-          ? compactionTailBudget({
-              contextSize,
-              compactThreshold: settings.context.compactThreshold,
-              compactTargetFraction: settings.context.compactTargetFraction,
-              compactRunwayTurns: settings.context.compactRunwayTurns,
-              expectedTurnTokens,
-              fixedPromptTokens: this.fixedPromptTokensForCompaction(
-                conversation,
-                settings,
-                liveTokens,
-                priorSummaryTokens
-              ),
-              summaryTokens: summaryBudget,
-              maxTailFraction: settings.context.keepRecentFraction
-            })
-          : 0
-      const keep =
-        contextSize > 0
-          ? keepRecentCount(
-              recentTokens,
-              maxKeep,
-              targetTailTokens,
-              1
-            )
-          : maxKeep
-      const foldCount = live.length - keep
-      if (foldCount <= 0) {
-        throw new Error('Not enough conversation history to compact yet.')
-      }
-      const toFold = live.slice(0, foldCount)
-      const throughMessageId = toFold[toFold.length - 1].id
-
-      // Preserve scene attribution: fold beats under their speaker's name and
-      // director notes under "Director", so the summary doesn't collapse a cast
-      // into one voice (it rides in every later beat's system prompt).
-      const foldLabel = (m: ChatMessage): string =>
-        m.director ? 'Director' : m.role === 'user' ? 'User' : m.speakerName?.trim() || 'Assistant'
-      const transcript = toFold
-        .map((message) => ({
-          message,
-          // Director guidance is out-of-character control data, not public
-          // scene continuity. Structured directions are carried separately,
-          // and neither legacy nor structured notes may be promoted into the
-          // cast-visible recap.
-          content: message.director
-            ? ''
-            : messageContentForSpeaker(
-                message,
-                '__public-recap__',
-                'scoped'
-              ).trim()
-        }))
-        .filter((item) => item.content)
-        .map((item) => `[${item.message.id}] ${foldLabel(item.message)}: ${item.content}`)
-        .join('\n\n')
-      const pinnedPublicFacts = conversation.roleplayState?.facts
-        .filter((fact) => fact.pinned && fact.visibility.kind === 'public')
-        .map((fact) => `- ${fact.text}`)
-        .join('\n')
-      const instruction =
-        (priorSummary
-          ? `Existing summary of the conversation so far:\n${priorSummary}\n\n`
-          : '') +
-        (isScene(conversation)
-          ? 'Return only one JSON object with exactly these keys: "recap" (a concise string) and ' +
-            '"facts" (an array). Each fact must have exactly "category", "text", and ' +
-            '"sourceMessageIds". Category must be one of time, location, object, condition, ' +
-            'obligation, relationship, plot, goal, other. Source ids must be copied exactly from ' +
-            'the bracketed message ids below. Extract only public facts supported by the excerpt. ' +
-            'The recap must preserve scene time and location, important objects and ownership, ' +
-            'injuries, promises, decisions, relationship changes, open plot threads, goals, and ' +
-            'end conditions. Do not contradict pinned structured facts. '
-          : 'Update (or create) a concise summary of the conversation that preserves all facts, ' +
-            'decisions, names, code, numbers and unresolved questions needed to continue. ') +
-        'Write terse third-person notes. Do not add commentary or address the user.' +
-        (pinnedPublicFacts
-          ? `\n\nPinned facts (must remain true):\n${pinnedPublicFacts}`
-          : '') +
-        '\n\n' +
-        'Conversation excerpt to fold in:\n' +
-        transcript
-
-      // Summarization runs on the shared session, which clobbers its chat history.
-      // On success we invalidate the session (the caller persists the compaction and
-      // the next generate rebuilds from it). On cancel/failure we restore the
-      // conversation so the clobbered history doesn't bleed into the next turn — and
-      // a half-generated summary is discarded rather than persisted.
-      await this.setState('generating')
-      let summary = ''
-      let roleplayFacts: RoleplayFact[] | undefined
-      const compactedAt = new Date().toISOString()
       try {
-        session.setChatHistory([
-          {
-            type: 'system',
-            text: isScene(conversation)
-              ? 'You maintain precise roleplay continuity without inventing facts.'
-              : 'You are a precise conversation summarizer.'
-          }
-        ])
-        const out = await session.prompt(instruction, {
-          signal: controller.signal,
-          stopOnAbortSignal: true,
-          temperature: 0.3,
-          // Scale the summary budget to the window so a large context isn't
-          // stuck with a tiny (fixed-600) summary that loses detail every pass.
-          maxTokens: summaryBudget
-        })
-        if (controller.signal.aborted) throw new Error('Compaction cancelled.')
-        if (isScene(conversation)) {
-          const maintenance = parseRoleplayMaintenance(
-            out,
-            new Set(toFold.map((message) => message.id)),
-            compactedAt
-          )
-          summary = maintenance.recap
-          roleplayFacts = maintenance.facts
-        } else {
-          summary = out.trim()
+        const settings = await getSettings()
+        // Any summary pass may replace the session history. The next chat
+        // request always rebuilds it from the latest persisted conversation.
+        this.invalidateSession()
+        await this.setState('generating')
+        controller.signal.throwIfAborted()
+        const result = mode === 'full'
+          ? await this.summarizeFullHistory(conversation, settings, session, controller.signal)
+          : await this.compactContext(conversation, settings, session, controller.signal, projection)
+        controller.signal.throwIfAborted()
+        return result
+      } finally {
+        if (this.abort === controller) this.abort = null
+        this.clearOperation(operation)
+        if (!this.shutdownRequested) {
+          await this.setState(this.model ? 'ready' : 'idle')
         }
-        if (conversation.compaction?.summaryOnly) summary = oneParagraph(summary)
-        if (!summary) throw new Error('Summarization produced no output.')
-      } catch (err) {
-        await this.restoreSession(conversation)
-        throw err
       }
-
-      // Success: invalidate so the next generate rebuilds from the compacted history.
-      this.sessionConversationId = null
-      this.sessionInputFingerprint = null
-
-      return {
-        compaction: {
-          summary,
-          summaryOnly: conversation.compaction?.summaryOnly,
-          throughMessageId,
-          foldedCount: (conversation.compaction?.foldedCount ?? 0) + toFold.length,
-          originalTokens:
-            this.tokenCount(transcript) + (priorSummary ? this.tokenCount(priorSummary) : 0),
-          summaryTokens: this.tokenCount(summary),
-          compactedAt
-        },
-        roleplayFacts
-      }
-    } finally {
-      if (this.abort === controller) this.abort = null
-      this.clearOperation(operation)
-      if (this.state === 'generating' && !this.shutdownRequested) {
-        await this.setState(this.model ? 'ready' : 'idle')
-      }
-    }
     })
   }
 

@@ -434,11 +434,20 @@ export function registerIpc(policy: RendererUrlPolicy): void {
   handle(IPC.chatAbort, policy, (args) => parseArgs<[ChatAbortRequest]>(args, parseChatAbortRequest), async (_e, req) => {
     return { aborted: engine.abortGeneration(req) }
   })
-  handle(IPC.chatCompact, policy, (args) => parseArgs<[string]>(args, (v) => parseCanonicalId(v, 'conversationId')), async (_e, conversationId) => {
-    const conversation = await getConversation(conversationId)
-    if (!conversation) throw new Error(`Conversation not found: ${conversationId}`)
-    return engine.compact(conversation)
-  })
+  handle(
+    IPC.chatCompact,
+    policy,
+    (args) => parseArgs(
+      args.length === 1 ? [...args, undefined] : args,
+      (v) => parseCanonicalId(v, 'conversationId'),
+      (v) => v === undefined ? undefined : parseContextUsageProjection(v)
+    ),
+    async (_e, conversationId, projection) => {
+      const conversation = await getConversation(conversationId)
+      if (!conversation) throw new Error('Conversation not found.')
+      return engine.compact(conversation, 'context', projection)
+    }
+  )
   handle(
     IPC.chatSummarize,
     policy,

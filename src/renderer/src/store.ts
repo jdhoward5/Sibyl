@@ -1249,7 +1249,7 @@ export const actions = {
    */
   async compact(
     conversationId?: string,
-    opts?: { silent?: boolean; operationId?: string; full?: boolean }
+    opts?: { silent?: boolean; operationId?: string; full?: boolean; projection?: ContextUsageProjection }
   ): Promise<boolean> {
     const id = conversationId ?? state.activeConversationId
     if (!id) return false
@@ -1275,7 +1275,9 @@ export const actions = {
     setState({ compacting: opts?.full ? 'full' : 'context' })
     let res
     try {
-      res = opts?.full ? await window.sibyl.chat.summarize(id) : await window.sibyl.chat.compact(id)
+      res = opts?.full
+        ? await window.sibyl.chat.summarize(id)
+        : await window.sibyl.chat.compact(id, opts?.projection)
     } catch {
       res = { ok: false, error: 'Compaction became unavailable.' }
     }
@@ -1286,8 +1288,7 @@ export const actions = {
       return false
     }
     if (!res.ok || !res.data) {
-      // Auto-compaction is best-effort (e.g. nothing foldable yet) — stay quiet.
-      if (!opts?.silent) toast(res.error ?? 'Compaction failed', 'error')
+      toast(res.error ?? 'Compaction failed', 'error')
       if (standalone) failTurn(operationId, res.error ?? 'Compaction failed')
       else transitionTurn(operationId, { phase: 'preparing' })
       return false
@@ -1295,7 +1296,7 @@ export const actions = {
     const info = res.data.compaction
     const extractedFacts = res.data.roleplayFacts ?? []
     const previous = state.conversations.find((c) => c.id === id)
-    if (opts?.full && (!previous || previous.messages !== source?.messages)) {
+    if (!previous || previous.messages !== source?.messages || previous.compaction !== source?.compaction) {
       const error = 'The transcript changed while it was being summarized.'
       failTurn(operationId, error)
       toast(error, 'error')
@@ -1574,7 +1575,8 @@ export const actions = {
       }
 
       // Check the selected speaker's prompt before committing the beat.
-      const ctx = await actions.projectedContextUsage({ conversationId, nextSpeakerId: sid })
+      const projection = { conversationId, nextSpeakerId: sid }
+      const ctx = await actions.projectedContextUsage(projection)
       // Projection is asynchronous. If the user switched threads while it was
       // running, do not commit a beat to the conversation they left.
       if (state.activeConversationId !== conversationId) {
@@ -1600,11 +1602,12 @@ export const actions = {
             state.activeConversationId === conversationId &&
             ctx.conversationId === conversationId &&
             ctx.contextSize > 0 &&
-            (ctx.willOverflow || (!ctx.sceneRunwayActive && ctx.fraction >= cset.compactThreshold))))
+            ctx.shouldAutoCompact))
       ) {
         const did = await actions.compact(conversationId, {
           silent: true,
-          operationId
+          operationId,
+          projection
         })
         if (state.turnOperation.operationId === operationId && state.turnOperation.phase === 'failed') {
           if (state.scenePlay) actions.stopScenePlay('resource-unavailable')
@@ -2461,10 +2464,8 @@ export const actions = {
 
     // Auto-compaction: if the window is about to overflow, summarize older turns
     // before adding this turn so the new message is never folded away.
-    let ctx = await actions.projectedContextUsage({
-      conversationId,
-      prospectiveInput: { content }
-    })
+    const projection = { conversationId, prospectiveInput: { content } }
+    let ctx = await actions.projectedContextUsage(projection)
     // Do not let the new preflight await turn a send into a mutation of a thread
     // the user has already switched away from.
     if (state.activeConversationId !== conversationId) {
@@ -2480,9 +2481,9 @@ export const actions = {
       state.activeConversationId === conversationId &&
       ctx.conversationId === conversationId &&
       ctx.contextSize > 0 &&
-      (ctx.willOverflow || ctx.fraction >= cset.compactThreshold)
+      ctx.shouldAutoCompact
     ) {
-      const did = await actions.compact(conversationId, { silent: true, operationId })
+      const did = await actions.compact(conversationId, { silent: true, operationId, projection })
       if (state.turnOperation.operationId === operationId && state.turnOperation.phase === 'failed') {
         return false
       }
@@ -2490,10 +2491,7 @@ export const actions = {
         conv = state.conversations.find((c) => c.id === conversationId) ?? conv
         // Re-run the same prospective calculation: the ordinary refresh issued
         // by compact() still excludes the pending user turn.
-        ctx = await actions.projectedContextUsage({
-          conversationId,
-          prospectiveInput: { content }
-        })
+        ctx = await actions.projectedContextUsage(projection)
         if (ctx?.conversationId === conversationId && ctx.willOverflow) {
           toast('Summarized, but recent messages still fill the window — the reply may be truncated.', 'error')
         } else {
