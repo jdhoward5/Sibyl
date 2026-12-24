@@ -46,9 +46,9 @@ function OverflowBanner() {
     <div className="mx-auto mt-3 flex max-w-[680px] items-center gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-[12.5px] text-amber-200">
       <AlertTriangleIcon size={16} className="shrink-0 text-amber-400" />
       <span className="flex-1">
-        The context window is nearly full. The next reply may be truncated.{' '}
-        {autoCompact
-          ? 'Older messages will be summarized automatically on your next send.'
+        The next reply may be truncated.{' '}
+        {autoCompact && usage.shouldAutoCompact
+          ? 'Sibyl will try to summarize older messages before the next reply.'
           : 'Compact the conversation to free up space.'}
       </span>
       <button

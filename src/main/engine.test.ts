@@ -361,14 +361,23 @@ describe('InferenceEngine lifecycle', () => {
         interruption: 'natural-pauses',
         inspectIntent: false
       },
-      messages: [{
-        id: 'large-message',
-        role: 'assistant',
-        speakerId: 'director-a',
-        speakerName: 'Ada',
-        content: `old-${'x'.repeat(20_000)}-newest`,
-        createdAt: ''
-      }]
+      messages: [
+        {
+          id: 'large-message',
+          role: 'assistant',
+          speakerId: 'director-a',
+          speakerName: 'Ada',
+          content: `old-${'x'.repeat(20_000)}-newest`,
+          createdAt: ''
+        },
+        {
+          id: 'private', role: 'assistant', content: 'Hidden thought.', createdAt: '',
+          segments: [{
+            id: 'thought', kind: 'thought', content: 'Hidden thought.',
+            visibility: { kind: 'private', characterIds: ['director-a'] }
+          }]
+        }
+      ]
     }
     const engine = new InferenceEngine()
     await engine.load('model-a')
@@ -379,6 +388,7 @@ describe('InferenceEngine lifecycle', () => {
     const result = await engine.directScene(scene)
     expect(result.promptTokens).toBeLessThanOrEqual(896)
     expect(fakes.sessions.at(-1)!.prompt.mock.calls[0][0]).toContain('newest')
+    expect(fakes.sessions.at(-1)!.prompt.mock.calls[0][0]).not.toContain('Hidden thought.')
   })
 
   beforeEach(() => {
@@ -715,6 +725,51 @@ describe('InferenceEngine lifecycle', () => {
     )
   })
 
+  it('does not let an outlier reply trigger early compaction, but protects minimum reply space', async () => {
+    fakes.settings.generation.maxTokens = 2048
+    fakes.settings.context.compactThreshold = 0.98
+    fakes.llama.loadModel.mockResolvedValueOnce(nativeModel().value)
+    const engine = new InferenceEngine()
+    await engine.load('model-a')
+    const thread: Conversation = {
+      ...conversation,
+      messages: [{
+        id: 'long', role: 'assistant', content: 'x'.repeat(4000), createdAt: '',
+        stats: { promptTokens: 10, completionTokens: 1000, tokensPerSecond: 1, durationMs: 1 }
+      }]
+    }
+    const project = (length: number) => engine.computeProjectedUsage(thread, {
+      conversationId: thread.id, prospectiveInput: { content: 'y'.repeat(length) }
+    })
+    expect(await project(40)).toMatchObject({ willOverflow: true, shouldAutoCompact: false })
+    expect(await project(3700)).toMatchObject({ willOverflow: true, shouldAutoCompact: true })
+  })
+
+  it('defers failed automatic summaries until more turns arrive unless space runs out', async () => {
+    fakes.llama.loadModel.mockResolvedValueOnce(nativeModel().value)
+    const engine = new InferenceEngine()
+    await engine.load('model-a')
+    const session = fakes.sessions.at(-1)!
+    const thread: Conversation = {
+      ...conversation,
+      messages: [{ id: 'long', role: 'assistant', content: 'x'.repeat(7000), createdAt: '' }]
+    }
+    const projection = { conversationId: thread.id, prospectiveInput: { content: 'Next?' } }
+    const due = async () => (await engine.computeProjectedUsage(thread, projection)).shouldAutoCompact
+    expect(await due()).toBe(true)
+    session.prompt.mockResolvedValue('')
+    await expect(engine.compact(thread, 'context', projection)).rejects.toThrow('empty summary')
+    for (let i = 1; i <= 3; i++) {
+      thread.messages.push({ id: `reply-${i}`, role: 'assistant', content: 'Yes.', createdAt: '' })
+      expect(await due()).toBe(i === 3)
+      if (i === 1) {
+        expect(await engine.computeProjectedUsage(thread, {
+          ...projection, prospectiveInput: { content: 'z'.repeat(700) }
+        })).toMatchObject({ shouldAutoCompact: true })
+      }
+    }
+  })
+
   it('compacts far enough to reach the low-water target', async () => {
     const first = nativeModel()
     fakes.llama.loadModel.mockResolvedValueOnce(first.value)
@@ -1000,6 +1055,37 @@ describe('InferenceEngine lifecycle', () => {
     expect(session.prompt.mock.calls[0][0]).toBe(session.prompt.mock.calls[1][0])
   })
 
+  it('skips an unreachable scene threshold and drops optional facts that would exceed it', async () => {
+    fakes.settings.context.compactThreshold = 0.5
+    fakes.settings.personas = ['ada', 'bo'].map((id) => ({
+      id, name: id, role: 'Guide', brief: 'Guide',
+      avatar: { monogram: id, gradient: ['#000000', '#111111'] }, voiceTags: []
+    }))
+    fakes.llama.loadModel.mockResolvedValueOnce(nativeModel().value)
+    const engine = new InferenceEngine()
+    await engine.load('model-a')
+    const scene: Conversation = {
+      ...conversation, cast: ['ada', 'bo'], scenePremise: 'x'.repeat(3800),
+      roleplayState: { schemaVersion: 1, facts: [], beatsSinceMaintenance: 10 },
+      messages: [{ id: 'old', role: 'assistant', speakerId: 'bo', content: 'Bo arrived.', createdAt: '' }]
+    }
+    const projection = { conversationId: scene.id, nextSpeakerId: 'ada' }
+    const fixed = await engine.computeProjectedUsage(scene, projection)
+    expect(fixed.fraction).toBeGreaterThan(0.5)
+    expect(fixed.shouldAutoCompact).toBe(false)
+
+    scene.scenePremise = 'x'.repeat(2740)
+    scene.messages[0].content = 'y'.repeat(1000)
+    expect((await engine.computeProjectedUsage(scene, projection)).shouldAutoCompact).toBe(true)
+    fakes.sessions.at(-1)!.prompt.mockResolvedValueOnce(JSON.stringify({
+      recap: 'Bo arrived.',
+      facts: [{ category: 'location', text: 'z'.repeat(650), sourceMessageIds: ['old'] }]
+    }))
+    await expect(engine.compact(scene, 'context', projection)).resolves.toMatchObject({
+      compaction: { summary: 'Bo arrived.', throughMessageId: 'old' }, roleplayFacts: []
+    })
+  })
+
   it.each([0.85, 0.5])('fits three scene beats after compaction at threshold %s', async (threshold) => {
     fakes.settings.load.contextSize = 4096
     fakes.settings.generation.maxTokens = 2048
@@ -1171,6 +1257,36 @@ describe('InferenceEngine lifecycle', () => {
       expect.objectContaining({ temperature: 0.17, maxTokens: 77 })
     )
   })
+
+  it.each(['{broken', '{"recap":"Unsafe","facts":[{"sourceMessageIds":["invented"]}]}', ''])(
+    'retries unusable scene output as prose without accepting malformed facts (%#)', async (bad) => {
+      fakes.llama.loadModel.mockResolvedValueOnce(nativeModel().value)
+      fakes.settings.context.keepRecentMessages = 1
+      const engine = new InferenceEngine()
+      await engine.load('model-a')
+      const session = fakes.sessions.at(-1)!
+      const scene: Conversation = {
+        ...conversation,
+        cast: ['ada', 'bo'],
+        messages: [
+          { id: 'old', role: 'assistant', content: 'A bell rings.', createdAt: '' },
+          { id: 'note', role: 'user', director: true, content: 'Secret direction.', createdAt: '' },
+          { id: 'recent', role: 'assistant', content: 'Bo runs.', createdAt: '' }
+        ]
+      }
+      session.prompt.mockResolvedValueOnce(bad).mockResolvedValueOnce('The bell rang.')
+      await expect(engine.compact(scene)).resolves.toMatchObject({
+        compaction: { summary: 'The bell rang.', throughMessageId: 'note' }, roleplayFacts: []
+      })
+      expect(session.prompt).toHaveBeenCalledTimes(2)
+      expect(session.setChatHistory.mock.calls[0][0][0].text).toContain('JSON object')
+      expect(session.setChatHistory.mock.calls[1][0][0].text).toContain('plain prose')
+      expect(session.prompt.mock.calls[1][0]).toContain('A bell rings.')
+      expect(session.prompt.mock.calls[1][0]).not.toContain('Secret direction.')
+      session.prompt.mockResolvedValue('{"recap": "unfinished')
+      await expect(engine.compact(scene)).rejects.toThrow('after three attempts')
+    }
+  )
 
   it('keeps private thoughts and director guidance out of the public scene recap', async () => {
     const first = nativeModel()

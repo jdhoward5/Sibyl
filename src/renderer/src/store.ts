@@ -131,8 +131,8 @@ export interface AppState {
   compacting: false | 'context' | 'full'
   /** Renderer-owned authority for every chat/scene/compaction operation. */
   turnOperation: RendererTurnState
-  /** Live counters for the in-flight assistant turn (drives the streaming tok/s). */
-  streamStats: { messageId: string; startedAt: number; tokens: number } | null
+  /** In-flight counters and the direction revisions present when a scene beat started. */
+  streamStats: { messageId: string; startedAt: number; tokens: number; directions?: SceneDirection[] } | null
   /** Latest auto-update status, or null before the first snapshot arrives. */
   update: UpdateStatus | null
   toast: { id: number; kind: 'info' | 'error' | 'success'; message: string } | null
@@ -520,15 +520,6 @@ function abandonSceneRun(): void {
   setState({ scenePlay: null })
 }
 
-function sceneRunStoppedOperation(conversationId: string, operationId: string): boolean {
-  const run = state.scenePlay
-  return Boolean(
-    run?.convId === conversationId &&
-      run.activeOperationId === operationId &&
-      run.status === 'stopped'
-  )
-}
-
 /** Whether the speak control should be shown on assistant messages. */
 export function canSpeak(s: AppState, messageId: string): boolean {
   const t = s.settings?.tts
@@ -551,10 +542,11 @@ function survivingCompaction(conv: Conversation, messages: ChatMessage[]): Conve
   if (!c) return undefined
   const boundary = messages.findIndex((message) => message.id === c.throughMessageId)
   if (boundary < 0) return undefined
-  if (c.summaryOnly) {
+  if (c.summaryOnly || isScene(conv)) {
     const originalBoundary = conv.messages.findIndex((message) => message.id === c.throughMessageId)
     if (boundary !== originalBoundary || messages.slice(0, boundary + 1).some((message, index) =>
-      message.id !== conv.messages[index].id || message.content !== conv.messages[index].content
+      message.id !== conv.messages[index].id || message.content !== conv.messages[index].content ||
+      message.segments !== conv.messages[index].segments
     )) return undefined
   }
   return c
@@ -984,17 +976,19 @@ export const actions = {
               content = truncateAtForeignSpeaker(content, foreign)
             }
             finishedText = content
-            finishedSpeakerId = m.speakerId
-            return { ...m, content, stats: e.stats, error: undefined }
+            finishedSpeakerId = content.trim() ? m.speakerId : undefined
+            const error = m.speakerId && !finishedSpeakerId
+              ? 'The model returned no text for this character.'
+              : undefined
+            return { ...m, content, stats: e.stats, error }
           })
-          const completedMessage = messages.find((message) => message.id === e.messageId)
           const updated = {
             ...c,
             updatedAt: now(),
             messages,
             directions: c.directions,
             roleplayState:
-              completedMessage?.speakerId && c.roleplayState
+              finishedSpeakerId && c.roleplayState
                 ? {
                     ...c.roleplayState,
                     beatsSinceMaintenance: c.roleplayState.beatsSinceMaintenance + 1
@@ -1004,6 +998,8 @@ export const actions = {
           finishedConversation = updated
           return updated
         })
+        const promptedDirections = state.streamStats?.messageId === e.messageId
+          ? state.streamStats.directions ?? [] : []
         setState({ streamStats: null })
         let sceneRun: SceneRunState | null = null
         if (
@@ -1026,7 +1022,7 @@ export const actions = {
             completedTurn?.operationId &&
               rendererTurnMatches(state.turnOperation, e.conversationId, e.messageId)
           )
-          if (sceneRun && !saved) {
+          if (completedTurn?.kind === 'scene' && !saved) {
             if (state.scenePlay?.convId === e.conversationId) {
               actions.stopScenePlay('resource-unavailable')
             }
@@ -1035,21 +1031,26 @@ export const actions = {
             }
             return
           }
-          const completedConversation = finishedConversation as Conversation | null
+          const completedConversation = state.conversations.find((c) => c.id === e.conversationId)
           if (saved && completedConversation && finishedSpeakerId) {
             const consumed = consumeOneShotDirections(
               completedConversation.directions,
               finishedSpeakerId,
               e.messageId,
-              now()
+              now(),
+              promptedDirections
             )
-            if (JSON.stringify(consumed) !== JSON.stringify(completedConversation.directions)) {
+            if (consumed?.some((direction, i) => direction !== completedConversation.directions?.[i])) {
               const withConsumed = {
                 ...completedConversation,
                 directions: consumed,
                 updatedAt: now()
               }
+              updateConversation(e.conversationId, () => withConsumed)
               if (!(await persist(withConsumed))) {
+                updateConversation(e.conversationId, (current) =>
+                  current === withConsumed ? completedConversation : current
+                )
                 if (state.scenePlay?.convId === e.conversationId) {
                   actions.stopScenePlay('resource-unavailable')
                 }
@@ -1061,13 +1062,8 @@ export const actions = {
                 }
                 return
               }
-              updateConversation(e.conversationId, (current) =>
-                current.messages.some((message) => message.id === e.messageId)
-                  ? withConsumed
-                  : current
-              )
-              finishedConversation = withConsumed
             }
+            if (state.activeConversationId === e.conversationId) void actions.refreshContextUsage()
           }
           if (!completedTurn?.operationId || !stillOwnsTurn) {
             return
@@ -1457,24 +1453,20 @@ export const actions = {
       continuedOperationId ??
       claimTurn('scene', conversationId)
     if (!operationId) return false
-    if (
-      state.scenePlay?.convId === conversationId &&
-      state.scenePlay.status === 'running'
-    ) {
+    const autoplay = state.scenePlay?.convId === conversationId && state.scenePlay.status === 'running'
+    if (autoplay) {
       updateSceneRun(conversationId, (run) => ({ ...run, activeOperationId: operationId }))
     }
-    if (
-      continuedOperationId &&
-      (state.turnOperation.operationId !== continuedOperationId ||
-        state.turnOperation.conversationId !== conversationId ||
-        state.turnOperation.kind !== 'scene')
-    ) {
-      return false
-    }
+    // Navigation can discard a run entirely while the director, compaction,
+    // or the placeholder save is pending. Manual steps own no autoplay run.
+    const cancelled = () => state.activeConversationId !== conversationId ||
+      state.turnOperation.operationId !== operationId ||
+      (autoplay && (state.scenePlay?.activeOperationId !== operationId || state.scenePlay.status !== 'running'))
     const personas = state.settings?.personas
     // A scene needs ≥2 *resolvable* characters; some of the cast may have been
     // deleted from the library, which would otherwise leave a one-voice monologue.
-    if (sceneCast(conv, personas).length < MIN_SCENE_CAST) {
+    const cast = sceneCast(conv, personas)
+    if (cast.length < MIN_SCENE_CAST) {
       const error = 'This scene needs at least two available characters.'
       failTurn(operationId, error)
       toast(error, 'error')
@@ -1482,8 +1474,9 @@ export const actions = {
       return false
     }
     const initialSpeakerId = speakerId ?? nextSpeakerId(conv, personas)
-    if (!initialSpeakerId) {
+    if (!initialSpeakerId || !cast.some((member) => member.id === initialSpeakerId)) {
       failTurn(operationId, 'No available scene speaker was found.')
+      toast('That character is no longer available in this scene.', 'error')
       if (state.scenePlay) actions.stopScenePlay('resource-unavailable')
       return false
     }
@@ -1492,7 +1485,6 @@ export const actions = {
     try {
       if (!speakerId && conv.director?.enabled) {
         const directorConfig = conv.director
-        const cast = sceneCast(conv, personas)
         let decision = deterministicDirectorDecision({
           conversation: conv,
           cast,
@@ -1518,14 +1510,11 @@ export const actions = {
           }
         }
         if (decision) {
-          if (
-            state.activeConversationId !== conversationId ||
-            sceneRunStoppedOperation(conversationId, operationId)
-          ) {
+          if (cancelled()) {
             transitionTurn(operationId, { phase: 'complete' })
             return false
           }
-          if (state.scenePlay?.convId === conversationId) {
+          if (autoplay) {
             const accounted = updateSceneRun(conversationId, (run) =>
               sceneRunPreflight(
                 {
@@ -1551,7 +1540,7 @@ export const actions = {
           }
           if (decision.action !== 'continue') {
             const reason = decision.action === 'end' ? 'natural-end' : 'natural-pause'
-            if (state.scenePlay?.convId === conversationId) actions.stopScenePlay(reason)
+            if (autoplay) actions.stopScenePlay(reason)
             transitionTurn(operationId, { phase: 'complete' })
             toast(
               decision.action === 'end'
@@ -1565,44 +1554,18 @@ export const actions = {
             sid = decision.speakerId
           }
         }
-        if (
-          state.activeConversationId !== conversationId ||
-          sceneRunStoppedOperation(conversationId, operationId)
-        ) {
-          transitionTurn(operationId, { phase: 'complete' })
-          return false
-        }
       }
 
       // Check the selected speaker's prompt before committing the beat.
       const projection = { conversationId, nextSpeakerId: sid }
       const ctx = await actions.projectedContextUsage(projection)
-      // Projection is asynchronous. If the user switched threads while it was
-      // running, do not commit a beat to the conversation they left.
-      if (state.activeConversationId !== conversationId) {
-        const error = 'The conversation changed before the response could start.'
-        failTurn(operationId, error)
-        toast(error, 'error')
-        return false
-      }
-      if (sceneRunStoppedOperation(conversationId, operationId)) {
+      if (cancelled()) {
         transitionTurn(operationId, { phase: 'complete' })
         return false
       }
-      const cset = state.settings?.context
-      const maintenanceDue = Boolean(
-        conv.roleplayState &&
-          conv.roleplayState.beatsSinceMaintenance >= 8 &&
-          conv.messages.length > (cset?.keepRecentMessages ?? 6) + 1
-      )
       if (
-        cset?.autoCompact &&
-        (maintenanceDue ||
-          (ctx &&
-            state.activeConversationId === conversationId &&
-            ctx.conversationId === conversationId &&
-            ctx.contextSize > 0 &&
-            ctx.shouldAutoCompact))
+        state.settings?.context.autoCompact &&
+        ctx && ctx.contextSize > 0 && ctx.shouldAutoCompact
       ) {
         const did = await actions.compact(conversationId, {
           silent: true,
@@ -1614,15 +1577,14 @@ export const actions = {
           return false
         }
         if (did) {
+          const previousFacts = conv.roleplayState?.facts
           conv = state.conversations.find((c) => c.id === conversationId) ?? conv
           if (
             state.scenePlay?.convId === conversationId &&
             state.scenePlay.status === 'running' &&
-            maintenanceDue
+            conv.roleplayState?.facts !== previousFacts
           ) {
-            // Continuity maintenance changes the scene's durable memory and is
-            // still worth reviewing. Routine context reclamation is mechanical:
-            // keep the bounded run alive and generate this beat immediately.
+            // Only pause for review when the recap also changed structured memory.
             actions.stopScenePlay('memory-maintenance')
             transitionTurn(operationId, { phase: 'complete' })
             toast(
@@ -1633,14 +1595,8 @@ export const actions = {
           }
         }
       }
-      if (sceneRunStoppedOperation(conversationId, operationId)) {
+      if (cancelled()) {
         transitionTurn(operationId, { phase: 'complete' })
-        return false
-      }
-      if (state.activeConversationId !== conversationId) {
-        const error = 'The conversation changed before the response could start.'
-        failTurn(operationId, error)
-        toast(error, 'error')
         return false
       }
 
@@ -1665,14 +1621,27 @@ export const actions = {
         if (state.scenePlay) actions.stopScenePlay('resource-unavailable')
         return false
       }
-      if (sceneRunStoppedOperation(conversationId, operationId)) {
-        rollbackOptimisticConversation(conv)
-        await persist(conv)
+      // The active speaker (and system prompt) changed — force a fresh rebuild.
+      const invalidationError = cancelled() ? null : await invalidateConversation(conversationId)
+      if (cancelled()) {
+        // A previous snapshot is older than the durable placeholder. Remove
+        // just this beat from the latest scene without resurrecting deleted data.
+        const current = state.conversations.find((item) => item.id === conversationId)
+        if (current?.messages.some((message) => message.id === beat.id)) {
+          const restored = {
+            ...current,
+            messages: current.messages.filter((message) => message.id !== beat.id),
+            updatedAt: now()
+          }
+          updateConversation(conversationId, () => restored)
+          if (!(await persist(restored))) {
+            failTurn(operationId, 'The cancelled scene beat could not be removed.')
+            return false
+          }
+        }
         transitionTurn(operationId, { phase: 'complete' })
         return false
       }
-      // The active speaker (and system prompt) changed — force a fresh rebuild.
-      const invalidationError = await invalidateConversation(conversationId)
       if (invalidationError) {
         updateConversation(conversationId, (c) => {
           const updated = {
@@ -1689,13 +1658,9 @@ export const actions = {
         if (state.scenePlay) actions.stopScenePlay('resource-unavailable')
         return false
       }
-      if (sceneRunStoppedOperation(conversationId, operationId)) {
-        rollbackOptimisticConversation(conv)
-        await persist(conv)
-        transitionTurn(operationId, { phase: 'complete' })
-        return false
-      }
-      setState({ streamStats: { messageId: beat.id, startedAt: Date.now(), tokens: 0 } })
+      setState({ streamStats: {
+        messageId: beat.id, startedAt: Date.now(), tokens: 0, directions: activeConversation()?.directions
+      } })
       transitionTurn(operationId, { phase: 'generating' })
       const res = await safeIpc(
         () =>
@@ -1755,7 +1720,9 @@ export const actions = {
       failTurn(operationId, 'Your scene turn could not be saved.')
       return false
     }
-    return actions.advanceScene(undefined, operationId)
+    // The composer submission is already durable even if the director pauses.
+    await actions.advanceScene(undefined, operationId)
+    return true
   },
 
   /** Drop an out-of-character director note, then play one beat shaped by it. */
@@ -1801,7 +1768,8 @@ export const actions = {
       failTurn(operationId, 'The director note could not be saved.')
       return false
     }
-    return actions.advanceScene(undefined, operationId)
+    await actions.advanceScene(undefined, operationId)
+    return true
   },
 
   /** Begin watching: auto-advance the active scene beat after beat. */
@@ -2202,10 +2170,15 @@ export const actions = {
           visibility
         }]
     const autoFactIds = new Set(segments.map((segment) => segment.id))
-    const retainedFacts =
-      conversation.roleplayState?.facts.filter((fact) => !autoFactIds.has(fact.id)) ?? []
+    // A public fact extracted before this beat was hidden can repeat its text
+    // even after the transcript is filtered. Keep the fact scoped to its source.
+    const retainedFacts = (conversation.roleplayState?.facts ?? [])
+      .filter((fact) => !autoFactIds.has(fact.id) || fact.pinned || fact.userAuthored)
+      .map((fact) => visibility.kind === 'private' && fact.visibility.kind === 'public' &&
+        fact.provenanceMessageIds.includes(messageId) ? { ...fact, visibility } : fact)
+    const retainedIds = new Set(retainedFacts.map((fact) => fact.id))
     const privateFacts: RoleplayFact[] = segments
-      .filter((segment) => segment.visibility.kind === 'private' && segment.content.trim())
+      .filter((segment) => segment.visibility.kind === 'private' && segment.content.trim() && !retainedIds.has(segment.id))
       .map((segment) => ({
         id: segment.id,
         category: 'other',
@@ -2216,21 +2189,38 @@ export const actions = {
         pinned: false,
         updatedAt: now()
       }))
+    const messages = conversation.messages.map((item) =>
+      item.id === messageId ? { ...item, segments } : item
+    )
+    const compaction = survivingCompaction(conversation, messages)
     const updated = {
       ...conversation,
-      messages: conversation.messages.map((item) =>
-        item.id === messageId ? { ...item, segments } : item
-      ),
+      messages,
+      compaction,
       roleplayState: conversation.roleplayState
         ? {
             ...conversation.roleplayState,
+            recap: compaction ? conversation.roleplayState.recap : undefined,
+            maintainedAt: compaction ? conversation.roleplayState.maintainedAt : undefined,
             facts: [...retainedFacts, ...privateFacts]
           }
         : conversation.roleplayState,
       updatedAt: now()
     }
+    const wasUnsaved = state.unsavedConversationIds.includes(conversation.id)
     updateConversation(conversation.id, () => updated)
-    if (!(await persist(updated))) return
+    if (!(await persist(updated))) {
+      if (state.conversations.includes(updated)) {
+        rollbackOptimisticConversation(conversation)
+        if (!wasUnsaved) {
+          setState((s) => ({
+            unsavedConversationIds: s.unsavedConversationIds.filter((id) => id !== conversation.id)
+          }))
+        }
+        toast('Visibility could not be saved. The previous visibility still applies.', 'error')
+      }
+      return
+    }
     await window.sibyl.chat.invalidateSession(conversation.id)
     void actions.refreshContextUsage()
   },
@@ -2322,10 +2312,13 @@ export const actions = {
   async removeDirection(id: string, directionId: string): Promise<void> {
     const conversation = state.conversations.find((item) => item.id === id)
     if (!conversation) return
+    const messages = conversation.messages.filter((message) => message.directionId !== directionId)
     const updated = {
       ...conversation,
+      messages,
+      compaction: survivingCompaction(conversation, messages),
+      ...survivingRoleplay(conversation, messages),
       directions: conversation.directions?.filter((item) => item.id !== directionId),
-      messages: conversation.messages.filter((message) => message.directionId !== directionId),
       updatedAt: now()
     }
     updateConversation(id, () => updated)
@@ -2653,6 +2646,12 @@ export const actions = {
     // same character speak again.
     if (isScene(conv) && conv.messages[idx].speakerId) {
       const speakerId = conv.messages[idx].speakerId!
+      if (!sceneCast(conv, state.settings?.personas).some((member) => member.id === speakerId)) {
+        const error = 'Add this character back to the scene before retrying their beat.'
+        failTurn(operationId, error)
+        toast(error, 'error')
+        return
+      }
       const messages = conv.messages.slice(0, idx)
       const updated = {
         ...conv,

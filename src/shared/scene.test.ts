@@ -84,6 +84,20 @@ describe('nextSpeakerId', () => {
   it('returns null when the cast cannot be resolved', () => {
     expect(nextSpeakerId(conv(['zzz', 'yyy']), PERSONAS)).toBeNull()
   })
+  it('keeps the next speaker after an empty or failed attempt', () => {
+    const messages = [beat(A, 'Ready.'), beat(B, '  '), { ...beat(C, 'partial'), error: 'failed' }]
+    expect(nextSpeakerId(conv(['a', 'b', 'c'], messages), PERSONAS)).toBe('b')
+  })
+  it('honors the most recent active next-beat target even without a director', () => {
+    const scene = conv(['a', 'b', 'c'], [beat(A, 'Ready.')])
+    scene.directions = ['a', 'c', 'b'].map((id) => ({
+      id, target: { kind: 'speaker', speakerId: id }, scope: 'next-beat',
+      content: 'Respond.', enabled: true, createdAt: '', consumedAt: id === 'b' ? 'then' : undefined
+    }))
+    expect(nextSpeakerId(scene, PERSONAS)).toBe('c')
+    scene.directions[1].enabled = false
+    expect(nextSpeakerId(scene, PERSONAS)).toBe('a')
+  })
 })
 
 describe('userDisplayName', () => {
@@ -149,8 +163,10 @@ describe('buildBeatPrompt', () => {
     // Ada speaks twice in a row -> her two lines would lead as model turns.
     const messages = [beat(A, 'First.'), beat(A, 'Second.')]
     const r = buildBeatPrompt({ messages, speaker: A, cast })
-    expect(r.history[0]).toEqual({ role: 'user', text: '(The scene so far.)' })
-    expect(r.history.every((t, i) => i === 0 || t.role === 'model')).toBe(true)
+    expect(r.history).toEqual([
+      { role: 'user', text: '(The scene so far.)' },
+      { role: 'model', text: 'First.\n\nSecond.' }
+    ])
   })
 
   it('nudges to continue when the speaker spoke last', () => {
@@ -247,6 +263,9 @@ describe('stripSpeakerPrefix', () => {
   it('removes a leading self-name prefix, case-insensitively', () => {
     expect(stripSpeakerPrefix('Ada: hello there', 'Ada')).toBe('hello there')
     expect(stripSpeakerPrefix('ada:  hi', 'Ada')).toBe('hi')
+    expect(stripSpeakerPrefix('**Ada:** hello', 'Ada')).toBe('hello')
+    expect(stripSpeakerPrefix('> **Ada**： hello', 'Ada')).toBe('hello')
+    expect(stripSpeakerPrefix('Ada:**hello**', 'Ada')).toBe('**hello**')
   })
   it('leaves other text untouched', () => {
     expect(stripSpeakerPrefix('hello there', 'Ada')).toBe('hello there')

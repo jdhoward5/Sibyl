@@ -240,6 +240,25 @@ describe('directions and structured memory', () => {
     expect(consumed.find((item) => item.id === 'persistent')?.consumedAt).toBeUndefined()
   })
 
+  it('prioritizes new one-shots and leaves excluded and resolved notes alone', () => {
+    const notes = [
+      { ...directions[0], content: 'Earlier note.' },
+      { ...directions[0], id: 'resolved', resolvedAt: 'then' },
+      { ...directions[0], id: 'new', content: 'Watch the door. '.repeat(400) },
+      { ...directions[1], content: 'Persistent.' }
+    ]
+    const prompt = buildBeatPrompt({ messages: [], speaker: A, cast: [A, B], directions: notes })
+    expect(prompt.system).toContain('Watch the door.')
+    expect(prompt.system).not.toContain('Earlier note.')
+    const consumed = consumeOneShotDirections(notes, 'a', 'beat-a', 'now')!
+    expect(consumed.filter((note) => note.consumedAt).map((note) => note.id)).toEqual(['new'])
+  })
+
+  it('does not consume an instruction edited while a beat was streaming', () => {
+    const edited = [{ ...directions[0], content: 'Wait outside.' }]
+    expect(consumeOneShotDirections(edited, 'a', 'beat-a', 'now', directions)).toEqual(edited)
+  })
+
   it('does not replay consumed structured director notes through transcript history', () => {
     const consumed = consumeOneShotDirections(directions, 'a', 'beat-a', 'now')!
     const prompt = buildBeatPrompt({

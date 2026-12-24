@@ -46,6 +46,11 @@ Compaction summarizes public material only. Private segments promoted to
 structured facts remain speaker-scoped and therefore cannot leak through the
 shared prose recap.
 
+Changing the visibility of a summarized scene beat invalidates the recap.
+Sibyl rebuilds context from the transcript and restricts shared facts citing
+that beat when it becomes private. This cannot retract information repeated
+in later public dialogue.
+
 ## Structured continuity
 
 `RoleplayState` keeps a compact prose recap plus validated facts. Each extracted
@@ -55,14 +60,21 @@ History edits prune stale provenance, preserve pinned corrections as
 user-authored facts, and clear a recap whose compaction boundary no longer
 exists.
 
-After eight successful scene beats, the normal compaction path runs the
-roleplay-specific maintenance prompt when enough history exists. It returns a
-strict JSON recap plus at most 64 public facts. Categories, lengths, fields, and
-source message IDs are validated before persistence; malformed output fails the
-maintenance pass. Extracted facts merge through the pinned-fact guard. The recap
-preserves time, location, objects, conditions, obligations, relationship
-changes, open threads, goals, and end conditions. Autoplay then pauses for
-review.
+Scenes use the selected speaker's projected context usage to decide when to
+compact. The beat count only tracks the configured runway after compaction.
+The adaptive reply estimate can trigger a warning, but only a shortage of
+space for a short reply overrides the compaction threshold. If automatic
+compaction fails, Sibyl waits for the configured number of turns before
+trying again unless it runs out of reply space. Manual compaction stays
+available.
+
+For each public transcript excerpt, the first attempt requests a JSON recap
+and a few public facts. Sibyl validates categories, lengths, fields and source
+message IDs before merging facts through the pinned-fact guard. If the output
+is unusable, the remaining two attempts request a fresh prose recap from the
+same excerpt. These retries add no facts. If new facts would crowd out the
+reply or exceed the compaction limit, Sibyl keeps the recap alone. Existing
+facts are preserved. Autoplay pauses for review when structured facts change.
 
 ## Directions
 
@@ -73,9 +85,16 @@ Directions are independent records linked to their visible director note:
 - state: enabled, consumed, or resolved.
 
 Structured director notes are not replayed as ordinary transcript turns.
-One-shot directions are marked consumed only in a second durable save after the
-influenced beat itself is safely persisted. If that save fails, the direction
-remains active and autoplay stops rather than silently losing the instruction.
+The newest active **Next beat** note addressed to a character selects that
+speaker even with the local director off. A manual speaker pick takes precedence.
+Longer-lived notes guide the character when their turn comes without changing
+the rotation.
+
+One-shot notes get priority within the prompt budget. Notes left out of the
+prompt stay pending. Sibyl marks a note consumed in a second save after a
+nonempty reply from its intended speaker has been saved. If that save fails,
+the direction remains active and autoplay stops. Empty and failed attempts
+count against the autoplay budget but do not advance round-robin selection.
 
 ## Prompt budgets
 

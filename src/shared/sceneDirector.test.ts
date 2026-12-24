@@ -79,6 +79,25 @@ describe('deterministic director policy', () => {
     })
   })
 
+  it('ignores terminal markers in private thoughts and retired directions', () => {
+    const decision = deterministicDirectorDecision({
+      conversation: conversation({
+        messages: [
+          { id: 'm', role: 'user', content: '[WAIT FOR HUMAN]', director: true, directionId: 'd', createdAt: '' },
+          { id: 'p', role: 'assistant', content: '[END SCENE]', createdAt: '', segments: [{
+            id: 's', kind: 'thought', content: '[END SCENE]', visibility: { kind: 'private', characterIds: ['a'] }
+          }] }
+        ],
+        directions: [{
+          id: 'd', content: '[WAIT FOR HUMAN]', target: { kind: 'cast' }, scope: 'next-beat',
+          createdAt: '', enabled: true, consumedAt: 'then'
+        }]
+      }),
+      cast: [persona('a'), persona('b')], fallbackSpeakerId: 'b'
+    })
+    expect(decision).toBeNull()
+  })
+
   it('prioritizes an unresolved targeted direction', () => {
     const decision = deterministicDirectorDecision({
       conversation: conversation({
@@ -96,6 +115,21 @@ describe('deterministic director policy', () => {
     })
     expect(decision).toMatchObject({ action: 'continue', speakerId: 'b', usedModel: false })
   })
+
+  it.each(['persistent', 'until-resolved', 'scene-metadata'] as const)(
+    'does not give a character every turn for a %s note', (scope) => {
+      expect(deterministicDirectorDecision({
+        conversation: conversation({
+          directions: [{
+            id: 'd', content: 'Stay alert.', target: { kind: 'speaker', speakerId: 'a' },
+            scope, enabled: true, createdAt: ''
+          }]
+        }),
+        cast: [persona('a'), persona('b')],
+        fallbackSpeakerId: 'b'
+      })).toBeNull()
+    }
+  )
 
   it('returns null when the optional model may decide', () => {
     expect(

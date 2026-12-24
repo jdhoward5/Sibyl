@@ -1,10 +1,22 @@
 import type {
+  ChatMessage,
   Conversation,
   Persona,
   SceneDirectorDecision,
   SceneDirectorSettings
 } from './types'
-import { activeDirectionsForSpeaker } from './roleplay'
+import { directedSpeakerId, messageContentForSpeaker } from './roleplay'
+
+/** Neither the director's markers nor its local prompt should revive retired
+ * notes or reveal character-only segments in the director's displayed intent. */
+export function directorLine(conversation: Conversation, message: ChatMessage): string {
+  if (message.role === 'system' || message.error) return ''
+  if (message.director && message.directionId) {
+    const note = conversation.directions?.find((item) => item.id === message.directionId)
+    if (!note?.enabled || note.consumedAt || note.resolvedAt) return ''
+  }
+  return messageContentForSpeaker(message, '', 'scoped').trim()
+}
 
 export const DEFAULT_SCENE_DIRECTOR: SceneDirectorSettings = {
   enabled: false,
@@ -79,8 +91,10 @@ export function deterministicDirectorDecision(params: {
       durationMs: 0
     }
   }
-  const last = [...conversation.messages].reverse().find((message) => message.content.trim())
-  const lastContent = last?.content.trim().toLocaleLowerCase()
+  let lastContent = ''
+  for (let i = conversation.messages.length - 1; i >= 0 && !lastContent; i--) {
+    lastContent = directorLine(conversation, conversation.messages[i]).toLocaleLowerCase()
+  }
   if (lastContent?.endsWith('[end scene]')) {
     return {
       action: 'end',
@@ -102,22 +116,16 @@ export function deterministicDirectorDecision(params: {
       durationMs: 0
     }
   }
-  for (const persona of cast) {
-    if (
-      activeDirectionsForSpeaker(conversation.directions, persona.id).some(
-        (direction) =>
-          direction.target.kind === 'speaker' && direction.target.speakerId === persona.id
-      )
-    ) {
-      return {
-        action: 'continue',
-        speakerId: persona.id,
-        intent: 'Honor the active targeted direction before free selection.',
-        usedModel: false,
-        promptTokens: 0,
-        completionTokens: 0,
-        durationMs: 0
-      }
+  const speakerId = directedSpeakerId(conversation.directions, cast)
+  if (speakerId) {
+    return {
+      action: 'continue',
+      speakerId,
+      intent: 'Honor the targeted next-beat direction.',
+      usedModel: false,
+      promptTokens: 0,
+      completionTokens: 0,
+      durationMs: 0
     }
   }
   return null

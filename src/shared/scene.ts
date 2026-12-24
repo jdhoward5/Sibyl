@@ -17,6 +17,7 @@ import type {
 } from './types'
 import {
   activeDirectionsForSpeaker,
+  directedSpeakerId,
   directionPrompt,
   messageContentForSpeaker,
   personaPromptForSpeaker,
@@ -49,19 +50,21 @@ export function sceneCast(
 }
 
 /**
- * Whose turn is next, by round-robin over the (resolvable) cast: the character
- * after whoever spoke the most recent AI beat. Returns null if the cast is empty.
+ * Honor a targeted next beat, then rotate after the last actual speaker.
  */
 export function nextSpeakerId(
-  conv: Pick<Conversation, 'cast' | 'messages'>,
+  conv: Pick<Conversation, 'cast' | 'messages' | 'directions' | 'castSnapshots' | 'personaOverrides'>,
   personas: Persona[] | undefined
 ): string | null {
   const cast = sceneCast(conv, personas)
   if (!cast.length) return null
+  const directed = directedSpeakerId(conv.directions, cast)
+  if (directed) return directed
   let lastSpeakerId: string | undefined
   for (let i = conv.messages.length - 1; i >= 0; i--) {
     const m = conv.messages[i]
-    if (m.role === 'assistant' && m.speakerId) {
+    if (m.role === 'assistant' && m.speakerId && !m.error &&
+      (m.content.trim() || m.segments?.some((segment) => segment.content.trim()))) {
       lastSpeakerId = m.speakerId
       break
     }
@@ -229,7 +232,11 @@ export function buildBeatPrompt(params: {
     if (m.role === 'system' || !visibleContent.trim()) continue
     if (m.role === 'assistant' && m.speakerId === speaker.id) {
       flush()
-      items.push({ role: 'model', text: visibleContent.trim() })
+      // Manual speaker picks and hidden intervening turns can put two beats
+      // from the same character together. Keep the chat template alternating.
+      const previous = items.at(-1)
+      if (previous?.role === 'model') previous.text += '\n\n' + visibleContent.trim()
+      else items.push({ role: 'model', text: visibleContent.trim() })
     } else {
       buffer.push(otherLine(m, cast, userName, visibleContent))
     }
@@ -303,7 +310,8 @@ export function stripSpeakerPrefix(text: string, speakerName: string | undefined
   if (!name) return text
   // Escape regex metacharacters so names like "Bo (pilot)" don't break the match.
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  return text.replace(new RegExp(`^\\s*${escaped}\\s*:\\s*`, 'i'), '')
+  const label = `(?:${escaped}\\s*[:：]|\\*\\*${escaped}(?:\\*\\*\\s*[:：]|\\s*[:：]\\*\\*))`
+  return text.replace(new RegExp(`^\\s*(?:>\\s*)?${label}\\s*`, 'i'), '')
 }
 
 /**

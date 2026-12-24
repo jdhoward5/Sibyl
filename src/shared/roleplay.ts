@@ -258,15 +258,34 @@ export function messageContentForSpeaker(
     .join('\n')
 }
 
+function directionIsActive(direction: SceneDirection): boolean {
+  return direction.enabled && !direction.resolvedAt && !direction.consumedAt
+}
+
+/** Only a targeted one-shot requests the floor. Standing guidance never pins the rotation. */
+export function directedSpeakerId(
+  directions: SceneDirection[] | undefined,
+  cast: Persona[]
+): string | undefined {
+  if (!directions) return undefined
+  for (let i = directions.length - 1; i >= 0; i--) {
+    const direction = directions[i]
+    const target = direction.target
+    if (direction.scope === 'next-beat' && directionIsActive(direction) &&
+      target.kind === 'speaker' && cast.some((speaker) => speaker.id === target.speakerId)) {
+      return target.speakerId
+    }
+  }
+  return undefined
+}
+
 export function activeDirectionsForSpeaker(
   directions: SceneDirection[] | undefined,
   speakerId: string
 ): SceneDirection[] {
   return (directions ?? []).filter(
     (direction) =>
-      direction.enabled &&
-      !direction.resolvedAt &&
-      !direction.consumedAt &&
+      directionIsActive(direction) &&
       (direction.target.kind === 'cast' || direction.target.speakerId === speakerId)
   )
 }
@@ -275,14 +294,15 @@ export function consumeOneShotDirections(
   directions: SceneDirection[] | undefined,
   speakerId: string,
   messageId: string,
-  consumedAt: string
+  consumedAt: string,
+  promptedDirections = directions
 ): SceneDirection[] | undefined {
   if (!directions) return undefined
+  // Edits replace direction objects. A new revision made while streaming
+  // wasn't in this prompt and must remain pending for the next beat.
+  const { included } = selectDirections(activeDirectionsForSpeaker(promptedDirections, speakerId))
   return directions.map((direction) =>
-    direction.scope === 'next-beat' &&
-    direction.enabled &&
-    !direction.consumedAt &&
-    (direction.target.kind === 'cast' || direction.target.speakerId === speakerId)
+    direction.scope === 'next-beat' && included.has(direction)
       ? { ...direction, consumedAt, consumedByMessageId: messageId }
       : direction
   )
@@ -372,16 +392,27 @@ export function roleplayStatePrompt(
   return lines.join('\n')
 }
 
-export function directionPrompt(directions: SceneDirection[]): string {
+/** Use the same selection for the prompt and for consuming one-shot notes. */
+function selectDirections(directions: SceneDirection[]): { text: string; included: Set<SceneDirection> } {
   let budget = DIRECTION_PROMPT_BUDGET_CHARS
   const lines: string[] = []
-  for (const direction of directions) {
+  const included = new Set<SceneDirection>()
+  const ordered = [
+    ...directions.filter((direction) => direction.scope === 'next-beat').reverse(),
+    ...directions.filter((direction) => direction.scope !== 'next-beat')
+  ]
+  for (const direction of ordered) {
     const text = clip(direction.content, budget - 2)
     if (!text) break
     lines.push(`- ${text}`)
+    included.add(direction)
     budget -= text.length + 3
   }
-  return lines.join('\n')
+  return { text: lines.join('\n'), included }
+}
+
+export function directionPrompt(directions: SceneDirection[]): string {
+  return selectDirections(directions).text
 }
 
 /** User corrections never overwrite pinned facts; an explicit matching id is required. */

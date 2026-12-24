@@ -5,6 +5,7 @@ import {
   DEFAULT_GENERATION_OPTIONS,
   type CompactionResult,
   type Conversation,
+  type GenerationEvent,
   type HFModelDetail,
   type HFModelSummary,
   type Persona,
@@ -21,6 +22,7 @@ import { estimateModelFit } from '@shared/hardwareFit'
 
 vi.mock('./lib/ttsPlayer', () => ({
   ttsPlayer: {
+    init: vi.fn(),
     ensureContext: vi.fn(),
     prepareForSpeech: vi.fn(),
     setVolume: vi.fn()
@@ -447,8 +449,179 @@ it('uses pending input for automatic compaction and surfaces a failed pass', asy
   expect(getState().toast).toMatchObject({ kind: 'error', message: 'The model returned an empty summary.' })
 })
 
-it.each([false, true])('checks the director-selected speaker before auto-compacting (overflow: %s)', async (willOverflow) => {
+describe('scene turn ownership', () => {
+  function prepareScene() {
+    const scene = sceneWithDirections()
+    scene.director = {
+      enabled: true, useModel: false, pacing: 'balanced', initiative: 'balanced',
+      interruption: 'natural-pauses', inspectIntent: false
+    }
+    const advance = vi.fn(async () => ({ ok: true }))
+    Object.assign(window, { sibyl: { ...bridge, chat: { ...bridge.chat, advance } } })
+    Object.assign(getState(), {
+      conversations: [scene],
+      engine: { ...getState().engine, modelId: 'model-a' }
+    })
+    return { scene, advance }
+  }
+
+  it('resumes rotation after a persistent instruction', async () => {
+    const { scene, advance } = prepareScene()
+    expect(await actions.advanceScene()).toBe(true)
+    expect(advance).toHaveBeenCalledWith(expect.objectContaining({ speakerId: 'character-a' }))
+    expect(getState().conversations[0].directions).toEqual(scene.directions)
+  })
+
+  it('targets the requested speaker without the optional director', async () => {
+    const { scene, advance } = prepareScene()
+    scene.director = undefined
+    expect(await actions.sceneDirect('Answer now.', {
+      target: { kind: 'speaker', speakerId: 'character-b' }
+    })).toBe(true)
+    expect(advance).toHaveBeenCalledWith(expect.objectContaining({ speakerId: 'character-b' }))
+  })
+
+  it('keeps a one-shot pending after an empty response and consumes it on the saved retry', async () => {
+    const { scene, advance } = prepareScene()
+    scene.directions![0].scope = 'next-beat'
+    scene.roleplayState = { schemaVersion: 1, facts: [], beatsSinceMaintenance: 2 }
+    const empty = async () => ({ ok: true, data: [] })
+    const events = vi.fn<(receive: (event: GenerationEvent) => void) => void>()
+    vi.stubGlobal('document', { documentElement: { classList: { toggle: vi.fn() }, style: { setProperty: vi.fn() } } })
+    Object.assign(window, { sibyl: {
+      ...bridge,
+      vault: { status: async () => ({ ok: true, data: { state: 'unlocked' } }), listBackups: empty },
+      settings: { get: async () => ({ ok: true, data: settings() }) },
+      app: { info: empty, storageIssues: empty },
+      engine: { status: async () => ({ ok: true, data: getState().engine }), onStatus: vi.fn() },
+      conversations: { ...bridge.conversations, list: async () => ({ ok: true, data: [scene] }) },
+      chat: { ...bridge.chat, advance, onEvent: events },
+      context: { onUsage: vi.fn() },
+      models: { list: empty },
+      downloads: { list: empty, onProgress: vi.fn() },
+      update: { status: empty, onEvent: vi.fn() },
+      tts: { status: empty, listVoices: empty, listDownloads: empty, onStatus: vi.fn(),
+        onVoiceProgress: vi.fn(), onEvent: vi.fn() }
+    } })
+    await actions.init()
+    const [receive] = events.mock.calls[0]
+    const finish = async (text: string) => {
+      expect(await actions.advanceScene()).toBe(true)
+      const beat = getState().conversations[0].messages.at(-1)!
+      expect(beat.speakerId).toBe('character-c')
+      const ids = { conversationId: scene.id, messageId: beat.id }
+      receive({ type: 'token', ...ids, text })
+      receive({ type: 'done', ...ids, stats: {
+        completionTokens: 2, durationMs: 10, promptTokens: 20, tokensPerSecond: 200
+      } })
+      await vi.waitFor(() => expect(getState().turnOperation.phase).toBe('complete'))
+      return bridge.conversations.save.mock.calls.at(-1)![0]
+    }
+    const failed = await finish('character-a: Wrong speaker.')
+    expect(failed.messages.at(-1)?.error).toBeTruthy()
+    expect(failed.directions![0].consumedAt).toBeUndefined()
+    expect(failed.roleplayState?.beatsSinceMaintenance).toBe(2)
+    const success = await finish('**character-c:** Here.')
+    expect(success.messages.at(-1)?.content).toBe('Here.')
+    expect(success.directions![0].consumedByMessageId).toBe(success.messages.at(-1)?.id)
+    expect(success.roleplayState?.beatsSinceMaintenance).toBe(3)
+  })
+
+  it('allows a manual beat after autoplay stops', async () => {
+    const { scene, advance } = prepareScene()
+    scene.directions![0].scope = 'next-beat'
+    getState().scenePlay = createSceneRun({ convId: scene.id, now: Date.now(), maxTokensPerBeat: 256 })
+    actions.stopScenePlay()
+    expect(await actions.advanceScene()).toBe(true)
+    expect(advance).toHaveBeenCalledOnce()
+    expect(getState().scenePlay?.status).toBe('stopped')
+  })
+
+  it('keeps history intact when retrying a former cast member', async () => {
+    const { scene, advance } = prepareScene()
+    await actions.removeCastMember('character-c')
+    await actions.regenerate('beat-1')
+    expect(getState().conversations[0].messages).toEqual(scene.messages)
+    expect(advance).not.toHaveBeenCalled()
+    expect(getState().turnOperation.phase).toBe('failed')
+  })
+
+  it.each(['speak', 'direct'])('accepts a saved %s draft even when the director pauses', async (mode) => {
+    const { advance } = prepareScene()
+    const input = 'Your turn. [WAIT FOR HUMAN]'
+    const accepted = mode === 'speak' ? await actions.sceneSpeak(input) : await actions.sceneDirect(input)
+    expect(getState().conversations[0].messages.at(-1)?.content).toBe(input)
+    expect(advance).not.toHaveBeenCalled()
+    expect(accepted).toBe(true)
+  })
+
+  it.each(['navigate', 'stop'])('cancels a pending beat on %s without saving a stale snapshot', async (mode) => {
+    const { scene, advance } = prepareScene()
+    getState().scenePlay = createSceneRun({ convId: scene.id, now: Date.now(), maxTokensPerBeat: 256 })
+    const gate = deferred<Result<void>>()
+    bridge.chat.invalidateSession.mockReturnValueOnce(gate.promise)
+    const pending = actions.advanceScene()
+    await vi.waitFor(() => expect(bridge.chat.invalidateSession).toHaveBeenCalled())
+    if (mode === 'navigate') actions.selectConversation('another')
+    else actions.stopScenePlay()
+    gate.resolve({ ok: true })
+    expect(await pending).toBe(false)
+    expect(advance).not.toHaveBeenCalled()
+    const [placeholder, restored] = bridge.conversations.save.mock.calls
+    expect(restored[0].updatedAt >= placeholder[0].updatedAt).toBe(true)
+    expect(restored[0].messages).toEqual(scene.messages)
+    expect(getState().turnOperation.phase).toBe('complete')
+  })
+})
+
+it('restores the previous visibility when a change fails to save', async () => {
   const scene = sceneWithDirections()
+  getState().conversations = [scene]
+  bridge.conversations.save.mockResolvedValueOnce({ ok: false, error: 'Unavailable' })
+  await actions.setMessageVisibility('beat-1', { kind: 'private', characterIds: ['character-c'] })
+  expect(getState().conversations[0]).toBe(scene)
+  expect(getState().unsavedConversationIds).toEqual([])
+  expect(getState().toast?.kind).toBe('error')
+})
+
+it('withdraws shared summaries and restricts sourced facts when a folded beat becomes private', async () => {
+  const scene = sceneWithDirections()
+  scene.compaction = {
+    summary: 'A shared recap.', throughMessageId: 'beat-1', foldedCount: 4,
+    originalTokens: 100, summaryTokens: 10, compactedAt: stamp
+  }
+  scene.roleplayState = {
+    schemaVersion: 1, beatsSinceMaintenance: 0, recap: scene.compaction.summary,
+    facts: [{
+      id: 'sourced', category: 'plot', text: 'A shared detail.', visibility: { kind: 'public' },
+      provenanceMessageIds: ['beat-1'], userAuthored: true, pinned: true, updatedAt: stamp
+    }]
+  }
+  getState().conversations = [scene]
+  await actions.setMessageVisibility('beat-1', { kind: 'private', characterIds: ['character-c'] })
+  const saved = bridge.conversations.save.mock.calls[0][0]
+  expect(saved.compaction).toBeUndefined()
+  expect(saved.roleplayState?.recap).toBeUndefined()
+  const cast = scene.castSnapshots!.map((snapshot) => snapshot.persona)
+  const prompt = (speaker: Persona) => JSON.stringify(buildBeatPrompt({ ...saved, speaker, cast }))
+  expect(prompt(cast[0])).not.toMatch(/shared recap|shared detail|Synthetic reply/)
+  expect(prompt(cast[2])).toContain('A shared detail.')
+})
+
+it.each([
+  { beats: 8, fraction: 0.2, willOverflow: false, shouldAutoCompact: false },
+  { beats: 12, fraction: 0.9, willOverflow: false, shouldAutoCompact: false },
+  { beats: 13, fraction: 0.9, willOverflow: false, shouldAutoCompact: true },
+  { beats: 3, fraction: 0.98, willOverflow: true, shouldAutoCompact: true }
+])('uses the selected speaker’s context decision after $beats beats', async ({
+  beats, fraction, willOverflow, shouldAutoCompact
+}) => {
+  const scene = sceneWithDirections()
+  scene.directions![0].scope = 'next-beat'
+  scene.roleplayState = { schemaVersion: 1, facts: [], beatsSinceMaintenance: beats }
+  for (let i = 2; i <= beats; i++) {
+    scene.messages.push({ ...scene.messages.at(-1)!, id: `beat-${i}` })
+  }
   scene.director = {
     enabled: true,
     useModel: false,
@@ -461,14 +634,14 @@ it.each([false, true])('checks the director-selected speaker before auto-compact
     ok: true,
     data: {
       conversationId: scene.id,
-      usedTokens: 3687,
+      usedTokens: Math.round(4096 * fraction),
       contextSize: 4096,
       responseReserveTokens: willOverflow ? 512 : 128,
-      fraction: 0.9,
+      fraction,
       willOverflow,
-      shouldAutoCompact: willOverflow,
-      compactionRunwayActive: !willOverflow,
-      level: 'critical',
+      shouldAutoCompact,
+      compactionRunwayActive: fraction > 0.85 && !shouldAutoCompact,
+      level: fraction > 0.85 ? 'critical' : 'ok',
       exact: false
     }
   }))
@@ -484,9 +657,43 @@ it.each([false, true])('checks the director-selected speaker before auto-compact
 
   expect(await actions.advanceScene()).toBe(true)
   expect(projectedUsage).toHaveBeenCalledWith({ conversationId: scene.id, nextSpeakerId: 'character-c' })
-  expect(compact).toHaveBeenCalledTimes(willOverflow ? 1 : 0)
-  if (willOverflow) expect(compact).toHaveBeenCalledWith(scene.id, { conversationId: scene.id, nextSpeakerId: 'character-c' })
+  expect(compact).toHaveBeenCalledTimes(shouldAutoCompact ? 1 : 0)
+  if (shouldAutoCompact) expect(compact).toHaveBeenCalledWith(scene.id, { conversationId: scene.id, nextSpeakerId: 'character-c' })
   expect(advance).toHaveBeenCalledWith(expect.objectContaining({ speakerId: 'character-c' }))
+})
+
+it.each([false, true])('only pauses autoplay for changes to structured facts (extracted: %s)', async (extracted) => {
+  const scene = sceneWithDirections()
+  scene.roleplayState = { schemaVersion: 1, facts: [], beatsSinceMaintenance: 12 }
+  const projectedUsage = vi.fn(async () => ({
+    ok: true, data: { conversationId: scene.id, contextSize: 4096, shouldAutoCompact: true }
+  }))
+  const compact = vi.fn(async () => ({
+    ok: true,
+    data: {
+      compaction: {
+        summary: 'The guide replied.', throughMessageId: 'beat-1', foldedCount: 4,
+        originalTokens: 100, summaryTokens: 5, compactedAt: stamp
+      },
+      roleplayFacts: extracted ? [{
+        id: 'fact-1', category: 'plot', text: 'The guide replied.', visibility: { kind: 'public' },
+        provenanceMessageIds: ['beat-1'], userAuthored: false, pinned: false, updatedAt: stamp
+      }] : []
+    }
+  }))
+  const advance = vi.fn(async () => ({ ok: true }))
+  Object.assign(window, {
+    sibyl: { ...bridge, chat: { ...bridge.chat, compact, advance }, context: { projectedUsage } }
+  })
+  Object.assign(getState(), {
+    conversations: [scene],
+    engine: { ...getState().engine, modelId: 'model-a' },
+    scenePlay: createSceneRun({ convId: scene.id, now: Date.now(), maxTokensPerBeat: 256 })
+  })
+  expect(await actions.advanceScene()).toBe(!extracted)
+  expect(getState().conversations[0].roleplayState?.beatsSinceMaintenance).toBe(0)
+  expect(getState().scenePlay?.stopReason).toBe(extracted ? 'memory-maintenance' : undefined)
+  expect(advance).toHaveBeenCalledTimes(extracted ? 0 : 1)
 })
 
 describe('model discovery request ordering', () => {
