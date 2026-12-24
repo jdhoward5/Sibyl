@@ -18,6 +18,9 @@ and encrypted conversation history stay on your own Windows or macOS machine.
   scene narration, and no audio leaving the machine.
 - **Browse & download** GGUF chat models straight from Hugging Face, with a
   curated view of quantizations (size vs. quality) and resumable downloads.
+- **Convert to GGUF** from a Hugging Face repository, a local SafeTensors
+  folder or a full-precision GGUF. Sibyl recommends a precision for this
+  machine and adds the result to the model library.
 - **GPU-accelerated local inference** via [`node-llama-cpp`](https://node-llama-cpp.withcat.ai)
   (llama.cpp). Streams tokens in real time. NVIDIA **CUDA** (incl. **Blackwell /
   RTX 50-series**) on Windows, Apple **Metal** on Apple-Silicon Macs.
@@ -29,6 +32,37 @@ and encrypted conversation history stay on your own Windows or macOS machine.
 - **Secure by construction** — context isolation, no node integration in the
   renderer, a narrow typed preload bridge, strict CSP, navigation guards, and
   the optional Hugging Face token encrypted at rest via the OS keychain.
+
+## Converting models
+
+1. Open **Models → Convert**. Enter a Hugging Face model URL or
+   `owner/model` and choose **Check model**, or select a local source.
+   For gated models, accept the model terms on Hugging Face and configure
+   a read token in Sibyl's settings.
+2. Review the estimated download, peak disk usage and memory fit at the current
+   context window. Q5_K_M balances quality and size. Q4_K_M saves space,
+   Q6_K and Q8_0 keep more detail, and BF16 and F16 produce 16-bit files.
+3. Choose **Install tools & convert** on first use. Later conversions reuse
+   the tools. Keep Sibyl open and unlocked while the job runs. It is safe to
+   leave the tab. Canceling discards temporary model files. Retrying a remote
+   conversion downloads the checkpoint again.
+4. Find the result under **Installed**. Sibyl registers it as a local model.
+   Removing the entry leaves its file on disk. Existing files are never
+   overwritten.
+
+Use a trusted, complete Transformers text checkpoint with `config.json`,
+tokenizer files, and `model.safetensors` or its numbered shards and index at
+the root. Support depends on llama.cpp b9616 and the tokenizer. Custom Python
+code, adapters, and prequantized checkpoints are unsupported. GGUF inputs
+must be single F32, F16 or BF16 files. Estimates can vary with model
+architecture. Separate drives or filesystems without hard links may require
+additional space for a copy.
+
+The first conversion downloads a checksum-verified llama.cpp quantizer.
+SafeTensors also needs the converter, uv, isolated Python 3.12 and Python
+wheels including PyTorch. Allow about 3 GB extra during setup. These tools
+live under `converter-b9616` in Sibyl's application data. Local conversions
+can run offline after setup. The existing inference engine stays unchanged.
 
 ## Architecture
 

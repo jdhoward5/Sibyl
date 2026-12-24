@@ -2,7 +2,7 @@ import { app, BrowserWindow, session, shell } from 'electron'
 import squirrelStartup from 'electron-squirrel-startup'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import path from 'node:path'
-import { registerIpc } from './ipc'
+import { registerIpc, stopConversion } from './ipc'
 import {
   initializePrivateVault,
   privateVaultStatus,
@@ -478,7 +478,7 @@ app.on('before-quit', (event) => {
   // ceiling is generous because engine.unload() may first await an in-flight
   // generation to stop.
   const watchdog = setTimeout(() => app.exit(0), 10_000)
-  void teardownGpu().finally(() => {
+  void Promise.allSettled([teardownGpu(), stopConversion()]).finally(() => {
     clearTimeout(watchdog)
     app.exit(0)
   })

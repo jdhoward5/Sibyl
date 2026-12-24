@@ -26,6 +26,7 @@ import type {
 } from './types'
 import type { ExportFormat } from './export'
 import type { ModelFitEstimate } from './hardwareFit'
+import type { ConversionState, Precision } from './conversion'
 import type { PortableBundlePreview } from './portable'
 import type { InstalledVoice, TtsEvent, TtsStatus, TtsVoiceDownload } from './tts'
 
@@ -39,6 +40,13 @@ export const IPC = {
   downloadCancel: 'download:cancel',
   downloadList: 'download:list',
   downloadProgress: 'download:progress', // main → renderer event
+
+  conversionStatus: 'conversion:status',
+  conversionPick: 'conversion:pick',
+  conversionRepo: 'conversion:repo',
+  conversionStart: 'conversion:start',
+  conversionCancel: 'conversion:cancel',
+  conversionEvent: 'conversion:event',
 
   // Installed models
   modelsList: 'models:list',
@@ -198,6 +206,14 @@ export interface SibylBridge {
     cancel(id: string): Promise<Result<void>>
     list(): Promise<Result<DownloadProgress[]>>
     onProgress(cb: (p: DownloadProgress) => void): () => void
+  }
+  conversion: {
+    status(): Promise<Result<ConversionState>>
+    pick(kind: 'folder' | 'gguf'): Promise<Result<void>>
+    repo(repoId: string): Promise<Result<void>>
+    start(sourceId: string, precision: Precision): Promise<Result<void>>
+    cancel(): Promise<Result<void>>
+    onChange(cb: (state: ConversionState) => void): () => void
   }
   models: {
     list(): Promise<Result<InstalledModel[]>>

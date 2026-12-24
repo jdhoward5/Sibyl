@@ -32,6 +32,14 @@ const bridge: SibylBridge = {
     list: () => ipcRenderer.invoke(IPC.downloadList),
     onProgress: (cb) => subscribe(IPC.downloadProgress, cb)
   },
+  conversion: {
+    status: () => ipcRenderer.invoke(IPC.conversionStatus),
+    pick: (kind) => ipcRenderer.invoke(IPC.conversionPick, kind),
+    repo: (id) => ipcRenderer.invoke(IPC.conversionRepo, id),
+    start: (id, precision) => ipcRenderer.invoke(IPC.conversionStart, id, precision),
+    cancel: () => ipcRenderer.invoke(IPC.conversionCancel),
+    onChange: (cb) => subscribe(IPC.conversionEvent, cb)
+  },
   models: {
     list: () => ipcRenderer.invoke(IPC.modelsList),
     delete: (id) => ipcRenderer.invoke(IPC.modelsDelete, id),

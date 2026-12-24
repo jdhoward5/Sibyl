@@ -6,8 +6,9 @@ import { useModelFit } from '../../lib/useModelFit'
 import { ModelFitHint } from './ModelFitHint'
 import { DiscoverView } from '../discover/DiscoverView'
 import { HardwarePanel } from './HardwarePanel'
+import { ConvertView } from './ConvertView'
 
-type ModelsTab = 'installed' | 'browse'
+type ModelsTab = 'installed' | 'browse' | 'convert'
 
 export function ModelsView() {
   const [tab, setTab] = useState<ModelsTab>('installed')
@@ -28,10 +29,10 @@ export function ModelsView() {
         <div className="mx-auto flex max-w-[920px] flex-wrap items-end justify-between gap-3">
           <div>
             <h1 ref={heading} tabIndex={-1} className="display-title text-[28px]">
-              {setupConversationId ? 'Set up a local model' : tab === 'installed' ? 'On this machine' : 'Browse models'}
+              {tab === 'convert' ? 'Convert to GGUF' : setupConversationId ? 'Set up a local model' : tab === 'installed' ? 'On this machine' : 'Browse models'}
             </h1>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             {tab === 'installed' && (!setupConversationId || models.length > 0) && (
               <>
                 <span className="font-mono text-[11px] text-sibyl-muted">
@@ -62,6 +63,13 @@ export function ModelsView() {
               >
                 Browse
               </button>
+              <button
+                onClick={() => setTab('convert')}
+                aria-pressed={tab === 'convert'}
+                className={tab === 'convert' ? 'is-active' : ''}
+              >
+                Convert
+              </button>
             </div>
           </div>
         </div>
@@ -77,7 +85,9 @@ export function ModelsView() {
         )}
       </div>
 
-      {tab === 'browse' ? (
+      {tab === 'convert' ? (
+        <ConvertView onInstalled={() => setTab('installed')} />
+      ) : tab === 'browse' ? (
         <DiscoverView embedded />
       ) : (
         <div className="flex-1 overflow-y-auto">

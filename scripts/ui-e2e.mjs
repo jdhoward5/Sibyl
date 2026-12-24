@@ -323,6 +323,33 @@ async function run() {
     await page.getByText('On this machine', { exact: true }).waitFor()
     await page.getByText('Test processor', { exact: true }).waitFor()
     await assertAccessible('Installed models')
+    await page.getByRole('button', { name: 'Convert', exact: true }).click()
+    await page.getByRole('heading', { name: 'Convert to GGUF' }).waitFor()
+    await assertAccessible('GGUF converter')
+    await page.getByLabel('Hugging Face repository').fill('../invalid')
+    await page.getByRole('button', { name: 'Check model' }).click()
+    await page.getByText(/expected a canonical owner/).waitFor()
+    const checkpointDir = path.join(outDir, 'sample-checkpoint')
+    fs.mkdirSync(checkpointDir, { recursive: true })
+    fs.writeFileSync(path.join(checkpointDir, 'config.json'), '{"model_type":"llama"}')
+    fs.writeFileSync(path.join(checkpointDir, 'tokenizer.json'), '{}')
+    const header = Buffer.from(JSON.stringify({ weights: { dtype: 'BF16', shape: [256], data_offsets: [0, 512] } }))
+    const length = Buffer.alloc(8)
+    length.writeBigUInt64LE(BigInt(header.length))
+    fs.writeFileSync(path.join(checkpointDir, 'model.safetensors'), Buffer.concat([length, header, Buffer.alloc(512)]))
+    await app.evaluate(({ dialog }, dir) => {
+      const original = dialog.showOpenDialog
+      dialog.showOpenDialog = async () => {
+        dialog.showOpenDialog = original
+        return { canceled: false, filePaths: [dir] }
+      }
+    }, checkpointDir)
+    await page.getByRole('button', { name: 'SafeTensors folder' }).click()
+    await page.getByText('Recommended', { exact: true }).waitFor()
+    await page.getByRole('radio', { name: /^Q5_K_M/ }).check()
+    await page.getByText('converted-sample-checkpoint-Q5_K_M.gguf').waitFor()
+    await assertAccessible('GGUF conversion plan')
+    await shot('01-conversion.png')
     await page.getByRole('button', { name: 'Browse', exact: true }).click()
     await page.getByText('Browse models', { exact: true }).waitFor()
     await page.getByPlaceholder('Search models — e.g. roleplay, Llama, Qwen…').waitFor()

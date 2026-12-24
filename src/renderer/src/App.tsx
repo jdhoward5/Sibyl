@@ -36,6 +36,10 @@ export default function App() {
     void actions.init()
   }, [])
 
+  useEffect(() => window.sibyl.conversion.onChange(state => {
+    if (state.result) void actions.refreshModels()
+  }), [])
+
   const appTheme = vault?.state === 'uninitialized' && !vault.migrationRequired
     ? DEFAULT_APP_THEME
     : resolveAppTheme(savedTheme)

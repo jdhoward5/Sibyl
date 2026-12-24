@@ -5,7 +5,7 @@ import { getSettings } from './store'
 const HF_API = 'https://huggingface.co/api'
 const UA = 'Sibyl/0.1 (+https://github.com/sibyl-app)'
 
-async function hfHeaders(): Promise<Record<string, string>> {
+export async function hfHeaders(): Promise<Record<string, string>> {
   const { hfToken } = await getSettings()
   const headers: Record<string, string> = { 'User-Agent': UA, Accept: 'application/json' }
   if (hfToken) headers.Authorization = `Bearer ${hfToken}`
@@ -32,7 +32,7 @@ function backoffMs(attempt: number, retryAfter: string | null): number {
  * Retries transient failures (network errors, timeouts, 429, 5xx) with
  * exponential backoff + jitter; fails fast on other 4xx (e.g. 401/404).
  */
-async function hfFetch(url: string): Promise<unknown> {
+export async function hfFetch(url: string): Promise<unknown> {
   for (let attempt = 1; ; attempt++) {
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), 20_000)

@@ -21,6 +21,9 @@ import type {
 import { getModelDetail, repoContainsGgufFile, searchModels } from './hf'
 import { deleteInstalledModel, downloadManager } from './downloads'
 import { engine } from './engine'
+import { ConversionManager } from './conversion'
+import { ConversionTools } from './conversionTools'
+import { parsePrecision, type Precision } from '@shared/conversion'
 import { tts } from './tts'
 import { updater } from './updater'
 import type { TtsEvent, TtsStatus, TtsVoiceDownload } from '@shared/tts'
@@ -145,7 +148,15 @@ function broadcast(channel: string, payload: unknown, policy: RendererUrlPolicy)
   }
 }
 
+let converter: ConversionManager | undefined
+export async function stopConversion(): Promise<void> {
+  await converter?.reset()
+}
+
 export function registerIpc(policy: RendererUrlPolicy): void {
+  const conversion = new ConversionManager(new ConversionTools(app.getPath('userData')),
+    state => broadcast(IPC.conversionEvent, state, policy))
+  converter = conversion
   // --- Encrypted private-data vault ---------------------------------------
   handle(IPC.vaultStatus, policy, parseNoArgs, async () => privateVaultStatus())
   handle(
@@ -192,6 +203,7 @@ export function registerIpc(policy: RendererUrlPolicy): void {
     async (_event, enabled) => setPrivateVaultPasskey(enabled)
   )
   handle(IPC.vaultLock, policy, parseNoArgs, async (event) => {
+    await conversion.reset()
     clearPortableImports()
     await tts.dispose()
     await engine.unload()
@@ -220,6 +232,7 @@ export function registerIpc(policy: RendererUrlPolicy): void {
     policy,
     (args) => parseArgs(args, parseVaultBackupId),
     async (event, id) => {
+      await conversion.reset()
       clearPortableImports()
       await tts.dispose()
       await engine.unload()
@@ -353,6 +366,26 @@ export function registerIpc(policy: RendererUrlPolicy): void {
     }
   )
   handle(IPC.downloadList, policy, parseNoArgs, async () => downloadManager.list())
+
+  handle(IPC.conversionStatus, policy, parseNoArgs, async () => conversion.status())
+  handle(IPC.conversionRepo, policy, args => parseArgs<[string]>(args, parseRepoId),
+    async (_event, repo) => conversion.inspect('hf', repo))
+  handle(IPC.conversionPick, policy, args => parseArgs<['folder' | 'gguf']>(args, kind => {
+    if (kind !== 'folder' && kind !== 'gguf') throw new Error('Invalid conversion source.')
+    return kind
+  }), async (event, kind) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    if (!win) throw new Error('No active window.')
+    const result = await dialog.showOpenDialog(win, kind === 'folder'
+      ? { title: 'Choose a SafeTensors checkpoint folder', properties: ['openDirectory'] }
+      : { title: 'Choose a full-precision GGUF', properties: ['openFile'], filters: [{ name: 'GGUF', extensions: ['gguf'] }] })
+    if (!result.canceled && result.filePaths[0] && trustedSender(event, policy)) {
+      await conversion.inspect(kind, result.filePaths[0])
+    }
+  })
+  handle(IPC.conversionStart, policy, args => parseArgs<[string, Precision]>(args, parseCanonicalId, parsePrecision),
+    async (_event, id, precision) => conversion.start(id, precision))
+  handle(IPC.conversionCancel, policy, parseNoArgs, async () => conversion.cancel())
 
   // --- Installed models ---------------------------------------------------
   handle(IPC.modelsList, policy, parseNoArgs, async () => listInstalledModels())
