@@ -44,6 +44,66 @@ describe('checkpoint validation', () => {
     expect(() => checkpointFiles(parts(...metadata, 'model.safetensors', 'model-00001-of-00001.safetensors'))).toThrow(/Ambiguous/)
   })
 
+  it('translates Gemma 4 per-layer settings and Transformers 5 tokens only in staging', async () => {
+    const full = { head_dim: 512, num_key_value_heads: 4 }
+    const config = JSON.stringify({
+      model_type: 'gemma4',
+      text_config: {
+        head_dim: 256, num_key_value_heads: 16,
+        layer_types: ['sliding_attention', 'full_attention', 'full_attention'],
+        per_layer_config: { '01': full, '02': full }
+      },
+      vision_config: { global_head_dim: 72 }
+    })
+    const tokenizer = JSON.stringify({
+      extra_special_tokens: ['<video>'], additional_special_tokens: ['<other>'],
+      model_specific_special_tokens: { image_token: '<image>' }, eos_token: '<turn|>'
+    })
+    const files = { 'config.json': config, 'tokenizer_config.json': tokenizer }
+    const stage = path.join(dir, 'stage')
+    for (const [name, data] of Object.entries(files)) await fs.writeFile(path.join(dir, name), data)
+    await stageCheckpoint({ kind: 'folder', location: dir, parts: parts(...Object.keys(files)), bytes: 512, parameters: 20 },
+      stage, vi.fn(), new AbortController().signal)
+    for (const [name, data] of Object.entries(files)) expect(await fs.readFile(path.join(dir, name), 'utf8')).toBe(data)
+    expect(JSON.parse(await fs.readFile(path.join(stage, 'config.json'), 'utf8'))).toMatchObject({
+      text_config: { global_head_dim: 512, num_global_key_value_heads: 4, head_dim: 256, num_key_value_heads: 16 },
+      vision_config: { global_head_dim: 72 }
+    })
+    expect(JSON.parse(await fs.readFile(path.join(stage, 'tokenizer_config.json'), 'utf8'))).toEqual({
+      additional_special_tokens: ['<other>', '<video>'], extra_special_tokens: { image_token: '<image>' }, eos_token: '<turn|>'
+    })
+  })
+
+  it('bounds tokenizer metadata before parsing it in the main process', async () => {
+    const file = path.join(dir, 'tokenizer_config.json')
+    await fs.writeFile(file, '{}')
+    await fs.truncate(file, 32 * 1024 ** 2 + 1)
+    await expect(stageCheckpoint({ kind: 'folder', location: dir, parts: parts('tokenizer_config.json'), bytes: 256, parameters: 20 },
+      path.join(dir, 'stage'), vi.fn(), new AbortController().signal)).rejects.toThrow(/tokenizer_config.json size/)
+  })
+
+  it('rejects incompatible Gemma 4 layer layouts instead of guessing a dimension', async () => {
+    await fs.writeFile(path.join(dir, 'config.json'), JSON.stringify({
+      model_type: 'gemma4_text', head_dim: 256, num_key_value_heads: 16,
+      layer_types: ['full_attention', 'full_attention'],
+      per_layer_config: { '0': { head_dim: 512 }, '1': { head_dim: 256 } }
+    }))
+    await expect(stageCheckpoint({ kind: 'folder', location: dir, parts: parts('config.json'), bytes: 256, parameters: 20 },
+      path.join(dir, 'stage'), vi.fn(), new AbortController().signal)).rejects.toThrow(/different full attention/)
+  })
+
+  it('keeps legacy Gemma 4 metadata and named tokens byte-for-byte', async () => {
+    const files = {
+      'config.json': '{"model_type": "gemma4", "text_config": {"global_head_dim":512}}',
+      'tokenizer_config.json': '{"extra_special_tokens": {"image_token":"<image>"}}'
+    }
+    const stage = path.join(dir, 'stage')
+    for (const [name, data] of Object.entries(files)) await fs.writeFile(path.join(dir, name), data)
+    await stageCheckpoint({ kind: 'folder', location: dir, parts: parts(...Object.keys(files)), bytes: 512, parameters: 20 },
+      stage, vi.fn(), new AbortController().signal)
+    for (const [name, data] of Object.entries(files)) expect(await fs.readFile(path.join(stage, name), 'utf8')).toBe(data)
+  })
+
   it('rejects shard index references outside the selected set before reading weights', async () => {
     const files = checkpointFiles(parts(...indexed, 'model-00002-of-00002.safetensors'))
     await fs.writeFile(path.join(dir, 'config.json'), '{"model_type":"llama"}')

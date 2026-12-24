@@ -138,6 +138,60 @@ async function readConfig(dir: string) {
   if ((await fs.stat(filename)).size > 8 * 1024 ** 2) throw new Error('Invalid config.json size.')
   const config = JSON.parse(await fs.readFile(filename, 'utf8'))
   if (!config?.model_type || config.quantization_config) throw new Error('Expected an unquantized Transformers checkpoint.')
+  return config
+}
+
+// New Gemma 4 checkpoints describe full attention per layer. b9616 needs one
+// common pair of values for those layers, separate from the sliding-window defaults.
+async function prepareGemmaConfig(dir: string) {
+  const config = await readConfig(dir)
+  if (config.model_type !== 'gemma4' && config.model_type !== 'gemma4_text') return
+  const text = config.text_config ?? config
+  if (!text.per_layer_config || !Array.isArray(text.layer_types)) return
+  const overrides = new Map<number, Record<string, unknown>>()
+  for (const [key, value] of Object.entries(text.per_layer_config)) {
+    const index = Number(key) // Transformers may zero-pad layer indices, e.g. "05".
+    if (!/^\d+$/.test(key) || index >= text.layer_types.length || overrides.has(index) ||
+        !value || typeof value !== 'object' || Array.isArray(value)) {
+      throw new Error('Invalid Gemma 4 per-layer configuration.')
+    }
+    overrides.set(index, value as Record<string, unknown>)
+  }
+  for (const [local, global] of [['head_dim', 'global_head_dim'], ['num_key_value_heads', 'num_global_key_value_heads']]) {
+    const values = new Set<number>()
+    for (const [index, type] of text.layer_types.entries()) {
+      const override = overrides.get(index)?.[local]
+      if (type !== 'full_attention') {
+        if (override != null && override !== text[local]) throw new Error('Unsupported Gemma 4 sliding attention overrides.')
+        continue
+      }
+      const value = override ?? text[global] ?? text[local]
+      if (!Number.isSafeInteger(value) || value < 1 || (text[global] != null && text[global] !== value)) {
+        throw new Error('Invalid or conflicting Gemma 4 full attention settings.')
+      }
+      values.add(value)
+    }
+    if (values.size !== 1) throw new Error('This Gemma 4 model needs different full attention settings across layers, which llama.cpp b9616 cannot represent.')
+    text[global] = [...values][0]
+  }
+  await fs.writeFile(path.join(dir, 'config.json'), JSON.stringify(config))
+}
+
+// Transformers 5 split the list of additional tokens from the named token
+// mapping. The isolated Transformers 4 tokenizer reads them under older keys.
+async function prepareTokenizer(file: string) {
+  if ((await fs.stat(file)).size > 32 * 1024 ** 2) throw new Error('Invalid tokenizer_config.json size.')
+  const tokenizer = JSON.parse(await fs.readFile(file, 'utf8'))
+  if (!Array.isArray(tokenizer?.extra_special_tokens)) return
+  const additional = tokenizer.additional_special_tokens ?? []
+  const named = tokenizer.model_specific_special_tokens ?? {}
+  if (!Array.isArray(additional) || typeof named !== 'object' || Array.isArray(named)) {
+    throw new Error('Invalid special token settings in tokenizer_config.json.')
+  }
+  tokenizer.additional_special_tokens = [...new Set([...additional, ...tokenizer.extra_special_tokens])]
+  tokenizer.extra_special_tokens = named
+  delete tokenizer.model_specific_special_tokens
+  await fs.writeFile(file, JSON.stringify(tokenizer))
 }
 
 export async function stageCheckpoint(input: Checkpoint, dir: string, report: Report, signal: AbortSignal, reserved = 0) {
@@ -162,7 +216,9 @@ export async function stageCheckpoint(input: Checkpoint, dir: string, report: Re
       else await fs.copyFile(src, dest)
     }
     transferred += part.size
-    if (name === 'config.json') await readConfig(dir)
+    // Only rewrite private staging copies, after HF size and digest verification.
+    if (name === 'config.json') await prepareGemmaConfig(dir)
+    if (name === 'tokenizer_config.json') await prepareTokenizer(dest)
     if (name === 'model.safetensors.index.json') {
       if (part.size > 64 * 1024 ** 2) throw new Error('Invalid shard index size.')
       const index = JSON.parse(await fs.readFile(dest, 'utf8'))
